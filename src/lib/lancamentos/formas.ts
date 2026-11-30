@@ -34,8 +34,6 @@ export type EntradasPorForma = {
   formas: LinhaForma[];
   /** Vendido fiado no período: fora do total e do saldo. */
   aReceber: number;
-  /** Retiradas pessoais do período (já estão dentro do que saiu). */
-  retiradas: number;
 };
 
 type LancamentoParaForma = Pick<Lancamento, "tipo" | "natureza" | "valor_centavos" | "forma_pagamento"> & {
@@ -55,7 +53,6 @@ type LancamentoParaForma = Pick<Lancamento, "tipo" | "natureza" | "valor_centavo
 export function agruparEntradasPorForma(lancamentos: readonly LancamentoParaForma[]): EntradasPorForma {
   const soma = new Map<FormaDoResumo, number>();
   let aReceber = 0;
-  let retiradas = 0;
 
   for (const l of lancamentos) {
     if (l.anulado_em) continue;
@@ -63,7 +60,6 @@ export function agruparEntradasPorForma(lancamentos: readonly LancamentoParaForm
       if (l.natureza === "venda") aReceber += l.valor_centavos;
       continue;
     }
-    if (l.natureza === "retirada_pessoal") retiradas += l.valor_centavos;
     if (l.tipo !== "entrada") continue;
     const forma: FormaDoResumo = l.forma_pagamento ?? "sem_forma";
     soma.set(forma, (soma.get(forma) ?? 0) + l.valor_centavos);
@@ -80,7 +76,6 @@ export function agruparEntradasPorForma(lancamentos: readonly LancamentoParaForm
     total,
     formas: comValor.map((f, i) => ({ ...f, rotulo: ROTULO_DA_FORMA[f.forma], percentual: percentuais[i] })),
     aReceber,
-    retiradas,
   };
 }
 

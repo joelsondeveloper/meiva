@@ -12,7 +12,7 @@ const l = (
 
 describe("agruparEntradasPorForma", () => {
   test("lista vazia: sem formas, tudo zero", () => {
-    expect(agruparEntradasPorForma([])).toEqual({ total: 0, formas: [], aReceber: 0, retiradas: 0 });
+    expect(agruparEntradasPorForma([])).toEqual({ total: 0, formas: [], aReceber: 0 });
   });
 
   test("soma em centavos por forma, do maior para o menor", () => {
@@ -89,17 +89,6 @@ describe("agruparEntradasPorForma", () => {
     const r = agruparEntradasPorForma([l("venda", 1000, "cartao"), l("venda", 1000, "dinheiro"), l("venda", 1000, "pix")]);
     expect(r.formas.map((f) => f.forma)).toEqual(["pix", "dinheiro", "cartao"]);
     expect(r.formas.map((f) => f.percentual)).toEqual([34, 33, 33]);
-  });
-
-  test("retiradas pessoais somadas à parte; anuladas e fiado não contam", () => {
-    const r = agruparEntradasPorForma([
-      l("retirada_pessoal", 10000, null),
-      l("retirada_pessoal", 2500, "pix"),
-      l("retirada_pessoal", 9900, "dinheiro", "2026-11-29T10:00:00Z"),
-      l("despesa", 3000, "dinheiro"),
-    ]);
-    expect(r.retiradas).toBe(12500);
-    expect(r.total).toBe(0);
   });
 });
 
