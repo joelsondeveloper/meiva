@@ -15,12 +15,20 @@ import {
 import { IconeNovaConversa, IconeSaldo } from "@/components/icones";
 import { Marca } from "@/components/marca";
 import { Valor } from "@/components/valor";
-import { buscarDia, desfazerLancamento, enviarMensagens, textoDoErro } from "@/lib/chat/api";
+import {
+  buscarDia,
+  corrigirLancamento,
+  desfazerLancamento,
+  enviarMensagens,
+  restaurarLancamento,
+  textoDoErro,
+} from "@/lib/chat/api";
 import {
   adicionarMensagem as adicionar,
   assinarConversa,
   atualizarConversa,
   conversaNoServidor,
+  ehNota,
   historicoParaApi,
   lerConversa,
   limparConversa,
@@ -28,9 +36,13 @@ import {
   novoId,
 } from "@/lib/chat/conversa";
 import { formatarCentavos } from "@/lib/formatacao";
+import type { Correcao } from "@/lib/lancamentos/acoes";
 import type { ResumoCaixa } from "@/lib/lancamentos/saldo";
 import type { LancamentoSalvo } from "@/lib/lancamentos/tipos";
+import { AvisoDesfazer, type Aviso } from "./aviso-desfazer";
 import { BoasVindas } from "./boas-vindas";
+import { ExtratoHoje } from "./extrato-hoje";
+import { FolhaAcoes } from "./folha-acoes";
 import { juntarAoCampo } from "@/lib/chat/audio";
 import { BolhaAnotando, BolhaMensagem } from "./mensagens";
 import { AvisoAcimaDoCampo, BotaoDoCampo, StatusNoCampo, acaoDoBotao, useGravador } from "./microfone";
@@ -47,8 +59,13 @@ export function Chat() {
   const [anotando, setAnotando] = useState(false);
   const [resumo, setResumo] = useState<ResumoCaixa | null>(null);
   const [erroResumo, setErroResumo] = useState<string | null>(null);
-  /** Id do lançamento cujo "Desfazer" está em andamento. */
+  /** Id do lançamento com uma ação (desfazer, restaurar) em andamento. */
   const [desfazendo, setDesfazendo] = useState<string | null>(null);
+  /** Lançamentos de hoje, inclusive os anulados (null enquanto carrega). */
+  const [dia, setDia] = useState<LancamentoSalvo[] | null>(null);
+  /** Linha cuja folha de ações está aberta. */
+  const [escolhido, setEscolhido] = useState<LancamentoSalvo | null>(null);
+  const [aviso, setAviso] = useState<Aviso | null>(null);
 
   const campoRef = useRef<HTMLTextAreaElement>(null);
   const fimRef = useRef<HTMLDivElement>(null);
@@ -60,18 +77,42 @@ export function Chat() {
 
   async function recarregarResumo() {
     try {
-      mostrarResumo((await buscarDia()).resumo);
+      const dados = await buscarDia();
+      mostrarResumo(dados.resumo);
+      setDia(dados.lancamentos);
     } catch (e) {
       setErroResumo(textoDoErro(e));
+      setDia((atual) => atual ?? []);
     }
+  }
+
+  /** Põe no extrato a versão nova de cada lançamento (troca pelo id ou acrescenta). */
+  function trocarNoDia(...novos: LancamentoSalvo[]) {
+    setDia((atual) => {
+      const lista = [...(atual ?? [])];
+      for (const n of novos) {
+        const i = lista.findIndex((l) => l.id === n.id);
+        if (i >= 0) lista[i] = n;
+        else lista.push(n);
+      }
+      return lista;
+    });
   }
 
   // setState só nos callbacks da promise (nunca síncrono no corpo do effect).
   useEffect(() => {
     let ativo = true;
     buscarDia().then(
-      (dados) => ativo && mostrarResumo(dados.resumo),
-      (e) => ativo && setErroResumo(textoDoErro(e)),
+      (dados) => {
+        if (!ativo) return;
+        mostrarResumo(dados.resumo);
+        setDia(dados.lancamentos);
+      },
+      (e) => {
+        if (!ativo) return;
+        setErroResumo(textoDoErro(e));
+        setDia([]);
+      },
     );
     return () => {
       ativo = false;
@@ -85,7 +126,7 @@ export function Chat() {
   const temResumo = resumo !== null;
   useEffect(() => {
     fimRef.current?.scrollIntoView({ block: "end" });
-  }, [ultimaId, anotando, temResumo]);
+  }, [ultimaId, anotando, temResumo, dia?.length]);
 
   function preencher(frase: string) {
     setTexto(frase);
@@ -141,6 +182,8 @@ export function Chat() {
         desfeitos: [],
       });
       mostrarResumo(res.resumo);
+      // O agente pode ter anotado, desfeito ou corrigido: o extrato vem de novo do servidor.
+      void recarregarResumo();
     } catch (err) {
       // Não foi processada: sai do histórico (senão iria duas vezes ao reenviar).
       atualizarConversa((atual) => atual.filter((m) => m.id !== doUsuario.id));
@@ -152,19 +195,74 @@ export function Chat() {
     }
   }
 
+  /** Nota no histórico (não aparece na tela) para a IA saber o que a pessoa fez. */
+  const anotarNota = (texto: string) => adicionar({ id: novoId(), autor: "meiva", tipo: "nota", texto });
+  const descrever = (l: LancamentoSalvo) => `${l.descricao} (${formatarCentavos(l.valor_centavos)})`;
+
+  /** Anula (extrato ou comprovante) e mostra o aviso com "Desfazer". Lança o erro para quem chamou. */
+  async function anular(l: LancamentoSalvo) {
+    const res = await desfazerLancamento(l.id);
+    trocarNoDia(res.lancamento);
+    mostrarResumo(res.resumo);
+    anotarNota(`Anulado pela tela: ${descrever(l)}. Não conta mais no caixa.`);
+    setAviso({
+      id: novoId(),
+      texto: "Lançamento anulado.",
+      onDesfazer: () => void restaurar(res.lancamento, { comAviso: false }),
+    });
+  }
+
+  async function restaurar(l: LancamentoSalvo, { comAviso = true } = {}) {
+    setDesfazendo(l.id);
+    try {
+      const res = await restaurarLancamento(l.id);
+      trocarNoDia(res.lancamento);
+      mostrarResumo(res.resumo);
+      anotarNota(`Restaurado pela tela: ${descrever(l)}. Voltou a contar no caixa.`);
+      setAviso(comAviso ? { id: novoId(), texto: "Lançamento restaurado. Voltou a contar no caixa." } : null);
+    } catch (err) {
+      setAviso({ id: novoId(), texto: textoDoErro(err) });
+    } finally {
+      setDesfazendo(null);
+    }
+  }
+
+  async function corrigir(l: LancamentoSalvo, correcao: Correcao) {
+    const res = await corrigirLancamento(l.id, correcao);
+    trocarNoDia(res.anulado, res.criado);
+    mostrarResumo(res.resumo);
+    anotarNota(`Corrigido pela tela: ${descrever(res.anulado)} virou ${descrever(res.criado)}.`);
+    setAviso({
+      id: novoId(),
+      texto: "Lançamento corrigido.",
+      onDesfazer: () => void desfazerCorrecao(res.anulado, res.criado),
+    });
+  }
+
+  /** Volta ao que era antes da correção: anula o novo e restaura o antigo. */
+  async function desfazerCorrecao(antigo: LancamentoSalvo, novo: LancamentoSalvo) {
+    setDesfazendo(novo.id);
+    try {
+      const anulado = await desfazerLancamento(novo.id);
+      const restaurado = await restaurarLancamento(antigo.id);
+      trocarNoDia(anulado.lancamento, restaurado.lancamento);
+      mostrarResumo(restaurado.resumo);
+      anotarNota(`Correção desfeita pela tela: voltou a valer ${descrever(antigo)}.`);
+    } catch (err) {
+      setAviso({ id: novoId(), texto: textoDoErro(err) });
+      void recarregarResumo();
+    } finally {
+      setDesfazendo(null);
+    }
+  }
+
+  /** "Desfazer" de uma linha do comprovante: o mesmo anular do extrato. */
   async function desfazer(mensagemId: string, lancamento: LancamentoSalvo) {
     if (desfazendo) return;
     setDesfazendo(lancamento.id);
     try {
-      const res = await desfazerLancamento(lancamento.id);
+      await anular(lancamento);
       marcarDesfeito(mensagemId, lancamento.id);
-      adicionar({
-        id: novoId(),
-        autor: "meiva",
-        tipo: "desfeito",
-        texto: `Desfeito: ${lancamento.descricao} (${formatarCentavos(lancamento.valor_centavos)}). Não conta mais no caixa.`,
-      });
-      mostrarResumo(res.resumo);
     } catch (err) {
       adicionar({ id: novoId(), autor: "meiva", tipo: "erro", texto: textoDoErro(err) });
     } finally {
@@ -189,7 +287,12 @@ export function Chat() {
     }
   }
 
-  const vazio = mensagens.length === 0 && !anotando;
+  const visiveis = mensagens.filter((m) => !ehNota(m));
+  const temDia = dia !== null && dia.length > 0;
+  // Sem nada anotado hoje e sem conversa: boas-vindas com os exemplos. Enquanto o dia carrega, nada pisca.
+  const vazio = visiveis.length === 0 && !anotando && dia !== null && !temDia;
+  /** Estado de cada lançamento de hoje (anulado ou não), para o comprovante acompanhar o extrato. */
+  const anuladoNoDia = new Map((dia ?? []).map((l) => [l.id, Boolean(l.anulado_em)]));
   // Só o comprovante mais recente mostra "Caixa de hoje agora" (os antigos ficariam desatualizados).
   const ultimoComprovanteId = mensagens.findLast((m) => m.autor === "meiva" && m.tipo === "resposta" && m.lancamentos.length > 0)?.id;
 
@@ -227,17 +330,29 @@ export function Chat() {
         </header>
 
         <main className="flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6 lg:px-8">
-          {vazio ? (
-            <BoasVindas onEscolher={preencher} />
-          ) : (
-            <div role="log" aria-label="Conversa">
+          {vazio && <BoasVindas onEscolher={preencher} />}
+          {temDia && (
+            <ExtratoHoje
+              lancamentos={dia}
+              saldoDoDia={resumo?.dia.saldo ?? null}
+              ocupado={desfazendo}
+              onAbrir={setEscolhido}
+              onRestaurar={(l) => void restaurar(l)}
+            />
+          )}
+          {temDia && visiveis.length === 0 && !anotando && (
+            <p className="pt-2 text-texto-suave">Conte a próxima venda, gasto ou recebimento.</p>
+          )}
+          {(visiveis.length > 0 || anotando) && (
+            <div role="log" aria-label="Conversa" className={temDia ? "pt-5" : ""}>
               <ol className="flex flex-col gap-5">
-                {mensagens.map((m) => (
+                {visiveis.map((m) => (
                   <li key={m.id} className="flex animate-entrar">
                     <BolhaMensagem
                       mensagem={m}
                       desfazendo={desfazendo}
                       onDesfazer={desfazer}
+                      anuladoNoDia={anuladoNoDia}
                       caixaAgora={m.id === ultimoComprovanteId ? (resumo?.dia.saldo ?? null) : null}
                     />
                   </li>
@@ -267,8 +382,9 @@ export function Chat() {
         <form
           onSubmit={enviar}
           aria-label="Escrever mensagem"
-          className="border-t border-borda bg-superficie px-3 pt-3 pb-[var(--folga-campo)] sm:px-6 lg:px-8 lg:pb-6"
+          className="relative border-t border-borda bg-superficie px-3 pt-3 pb-[var(--folga-campo)] sm:px-6 lg:px-8 lg:pb-6"
         >
+          <AvisoDesfazer aviso={aviso} onFechar={() => setAviso(null)} />
           <label htmlFor="mensagem" className="sr-only">
             O que aconteceu no caixa?
           </label>
@@ -313,6 +429,14 @@ export function Chat() {
       <aside className="hidden w-80 shrink-0 overflow-y-auto border-l border-borda bg-superficie lg:block xl:w-96">
         <PainelCaixa resumo={resumo} erro={erroResumo} onTentarDeNovo={() => void recarregarResumo()} />
       </aside>
+
+      <FolhaAcoes
+        lancamento={escolhido}
+        onFechar={() => setEscolhido(null)}
+        onAnular={anular}
+        onRestaurar={(l) => restaurar(l)}
+        onCorrigir={corrigir}
+      />
     </div>
   );
 }
