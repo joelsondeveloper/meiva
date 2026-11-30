@@ -9,17 +9,30 @@ import { somarDias } from "./periodo";
  * Repositório usado pelas páginas Resumo e Fiados (server components) e pelas
  * rotas /api/lancamentos (listar, anular, restaurar, corrigir).
  *
- * Normalmente é o Supabase. Só em desenvolvimento, com MEIVA_DADOS_DEMO=1,
+ * Normalmente é o Supabase. Só em desenvolvimento, com MEIVA_DADOS_DEMO=1 (ou outro cenário),
  * usa um repositório em memória com dados fictícios: serve para tirar os
  * screenshots de docs/ sem expor dados reais. Em produção isso nunca liga.
  */
 export function repositorioDasPaginas(): RepositorioLancamentos {
-  const cenario = process.env.MEIVA_DADOS_DEMO;
-  if (process.env.NODE_ENV !== "production" && cenario && cenario in CENARIOS_DEMO) {
-    demo ??= new RepositorioMemoria(dadosDemo(hojeBR(), cenario as CenarioDemo));
+  const cenario = cenarioDemoAtivo();
+  if (cenario) {
+    demo ??= new RepositorioMemoria(dadosDemo(hojeBR(), cenario));
     return demo;
   }
   return repositorioSupabase;
+}
+
+/**
+ * Cenário de dados fictícios pedido em MEIVA_DADOS_DEMO, ou null.
+ * Em produção (NODE_ENV=production ou VERCEL_ENV=production) a variável é
+ * sempre ignorada, mesmo que alguém a configure por engano na Vercel.
+ */
+export function cenarioDemoAtivo(
+  env: Record<string, string | undefined> = process.env,
+): CenarioDemo | null {
+  if (env.NODE_ENV === "production" || env.VERCEL_ENV === "production") return null;
+  const cenario = env.MEIVA_DADOS_DEMO;
+  return cenario && Object.hasOwn(CENARIOS_DEMO, cenario) ? (cenario as CenarioDemo) : null;
 }
 
 let demo: RepositorioMemoria | undefined;

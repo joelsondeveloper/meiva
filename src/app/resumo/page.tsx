@@ -268,7 +268,7 @@ function ComoEntrou({ periodo, porForma }: { periodo: Periodo; porForma: Entrada
           <div className="flex flex-wrap items-baseline justify-between gap-x-3">
             <dt className="flex items-center gap-2">
               <IconeFiado className="size-5 shrink-0 self-center text-fiado" />
-              A receber (fora do saldo)
+              Vendido no fiado (fora do saldo)
             </dt>
             <dd className="text-xl font-bold text-fiado">
               <Valor centavos={aReceber} />

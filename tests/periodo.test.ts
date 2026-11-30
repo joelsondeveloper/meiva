@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { dataPorExtenso, inicioDoPeriodo, lerPeriodo, somarDias } from "@/lib/dados/periodo";
-import { dadosDemo } from "@/lib/dados/repositorio";
+import { cenarioDemoAtivo, dadosDemo } from "@/lib/dados/repositorio";
 import { calcularAReceber } from "@/lib/lancamentos/saldo";
 
 describe("período do Resumo", () => {
@@ -34,5 +34,24 @@ describe("dados de demonstração", () => {
     expect(dados.at(-1)?.data).toBe("2026-11-25");
     const { porPessoa } = calcularAReceber(dados);
     expect(porPessoa.map((p) => p.pessoa)).toEqual(["Marta", "João", "Rosa Lima", "Dona Cida"]);
+  });
+
+  test("o total devido é R$ 230 em todos os cenários (Rosa e Paulo inclusos)", () => {
+    for (const cenario of ["1", "varias", "so-pix", "sem-entradas"] as const) {
+      const dados = dadosDemo("2026-11-25", cenario);
+      const devido = cenario === "1" ? 23000 : 19000; // só o "1" tem o fiado de hoje da Marta
+      expect(calcularAReceber(dados).total).toBe(devido);
+    }
+  });
+
+  test("só ligam em desenvolvimento, nunca em produção", () => {
+    expect(cenarioDemoAtivo({ NODE_ENV: "development", MEIVA_DADOS_DEMO: "1" })).toBe("1");
+    expect(cenarioDemoAtivo({ NODE_ENV: "development", MEIVA_DADOS_DEMO: "so-pix" })).toBe("so-pix");
+    expect(cenarioDemoAtivo({ NODE_ENV: "production", MEIVA_DADOS_DEMO: "1" })).toBeNull();
+    expect(
+      cenarioDemoAtivo({ NODE_ENV: "development", VERCEL_ENV: "production", MEIVA_DADOS_DEMO: "1" }),
+    ).toBeNull();
+    expect(cenarioDemoAtivo({ NODE_ENV: "development", MEIVA_DADOS_DEMO: "toString" })).toBeNull();
+    expect(cenarioDemoAtivo({ NODE_ENV: "development" })).toBeNull();
   });
 });

@@ -145,8 +145,9 @@ Regras de interface: corpo de 18px com entrelinha 1.55, áreas de toque de
 fiado não tem sinal, e sim o selo "a receber".
 
 Para ver as telas com dados fictícios em desenvolvimento, rode o dev com
-`MEIVA_DADOS_DEMO=1`: as páginas Resumo e Fiados passam a usar um repositório
-em memória (isso nunca liga em produção).
+`MEIVA_DADOS_DEMO=1` (ou um cenário: `varias`, `so-pix`, `sem-entradas`): as
+páginas Resumo e Fiados passam a usar um repositório em memória. Com
+`NODE_ENV=production` ou `VERCEL_ENV=production` a variável é ignorada.
 
 ## Scripts
 
