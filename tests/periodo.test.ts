@@ -33,6 +33,6 @@ describe("dados de demonstração", () => {
     const dados = dadosDemo("2026-11-25");
     expect(dados.at(-1)?.data).toBe("2026-11-25");
     const { porPessoa } = calcularAReceber(dados);
-    expect(porPessoa.map((p) => p.pessoa)).toEqual(["Marta", "João", "Dona Cida"]);
+    expect(porPessoa.map((p) => p.pessoa)).toEqual(["Marta", "João", "Rosa Lima", "Dona Cida"]);
   });
 });
