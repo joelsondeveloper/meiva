@@ -6,7 +6,8 @@ import type { RepositorioLancamentos } from "@/lib/lancamentos/tipos";
 import { somarDias } from "./periodo";
 
 /**
- * Repositório usado pelas páginas Resumo e Fiados (server components).
+ * Repositório usado pelas páginas Resumo e Fiados (server components) e pelas
+ * rotas /api/lancamentos (listar, anular, restaurar, corrigir).
  *
  * Normalmente é o Supabase. Só em desenvolvimento, com MEIVA_DADOS_DEMO=1,
  * usa um repositório em memória com dados fictícios: serve para tirar os
@@ -36,8 +37,11 @@ const CENARIOS_DEMO = {
 
 type CenarioDemo = keyof typeof CENARIOS_DEMO;
 
-/** Uma semana de uma doceria pequena, terminando em `hoje`. Nomes fictícios. */
-export function dadosDemo(hoje: string, cenario: CenarioDemo = "1"): Lancamento[] {
+/** Uma semana de uma doceria pequena, terminando em `hoje` (8 anotações hoje no cenário "1"). Nomes fictícios. */
+export function dadosDemo(
+  hoje: string,
+  cenario: CenarioDemo = "1",
+): (Lancamento & { created_at: string })[] {
   const dia = (n: number) => somarDias(hoje, -n);
   const l = (
     n: number,
@@ -46,7 +50,8 @@ export function dadosDemo(hoje: string, cenario: CenarioDemo = "1"): Lancamento[
     descricao: string,
     forma: Lancamento["forma_pagamento"],
     pessoa: string | null = null,
-  ): Lancamento => ({
+    hora = "10:00",
+  ): Lancamento & { created_at: string } => ({
     natureza,
     tipo: natureza === "despesa" || natureza === "retirada_pessoal" ? "saida" : "entrada",
     valor_centavos: valor * 100,
@@ -54,6 +59,8 @@ export function dadosDemo(hoje: string, cenario: CenarioDemo = "1"): Lancamento[
     forma_pagamento: forma,
     data: dia(n),
     pessoa,
+    // Brasília é UTC-3 o ano todo.
+    created_at: new Date(`${dia(n)}T${hora}:00-03:00`).toISOString(),
   });
 
   const semana = [
@@ -70,14 +77,29 @@ export function dadosDemo(hoje: string, cenario: CenarioDemo = "1"): Lancamento[
     l(2, "recebimento_fiado", 20, "Marta pagou parte", "pix", "Marta"),
     l(1, "venda", 90, "3 pudins", "dinheiro"),
     l(1, "despesa", 30, "conta de luz", "pix"),
-    l(0, "venda", 50, "pudim", "pix"),
-    l(0, "venda", 36, "12 brigadeiros", "dinheiro"),
-    l(0, "despesa", 18, "leite condensado", "dinheiro"),
-    l(0, "venda", 40, "bolo de cenoura", "fiado", "Marta"),
+    // Rosa: 7 fiados pequenos (a cobrança lista 5 e diz "e mais 2").
+    l(11, "venda", 7, "café com bolo", "fiado", "Rosa Lima"),
+    l(10, "venda", 5, "brigadeiro", "fiado", "Rosa Lima"),
+    l(8, "venda", 6, "fatia de torta", "fiado", "Rosa Lima"),
+    l(6, "venda", 4, "beijinho", "fiado", "Rosa Lima"),
+    l(5, "venda", 8, "pudim pequeno", "fiado", "Rosa Lima"),
+    l(3, "venda", 5, "brigadeiro", "fiado", "Rosa Lima"),
+    l(1, "venda", 10, "bolo de pote", "fiado", "Rosa Lima"),
+    // Paulo: comprou fiado e já pagou tudo (não aparece na lista, não recebe cobrança).
+    l(7, "venda", 30, "bolo de fubá", "fiado", "Paulo"),
+    l(2, "recebimento_fiado", 30, "Paulo pagou", "pix", "Paulo"),
+    l(0, "venda", 50, "pudim", "pix", null, "08:12"),
+    l(0, "venda", 36, "12 brigadeiros", "dinheiro", null, "09:05"),
+    l(0, "despesa", 18, "leite condensado", "dinheiro", null, "09:40"),
+    l(0, "venda", 45, "3 bolos de pote", "cartao", null, "10:20"),
+    l(0, "despesa", 25, "gás", "pix", null, "11:02"),
+    l(0, "venda", 12, "fatia de torta", "dinheiro", null, "11:48"),
+    l(0, "venda", 24, "8 brigadeiros", "pix", null, "13:15"),
+    l(0, "venda", 40, "bolo de cenoura", "fiado", "Marta", "14:30"),
   ];
   if (cenario === "1") return semana;
 
-  const hojeDoCenario: Record<Exclude<CenarioDemo, "1">, Lancamento[]> = {
+  const hojeDoCenario: Record<Exclude<CenarioDemo, "1">, (Lancamento & { created_at: string })[]> = {
     varias: [
       l(0, "venda", 50, "pudim", "pix"),
       l(0, "venda", 120, "bolo de chocolate", "pix"),

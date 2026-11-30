@@ -29,18 +29,32 @@ export function SeloAReceber() {
   );
 }
 
+/** Etiqueta "Anulado" do extrato: forma de selo, em cinza (o anulado não conta no caixa). */
+export function SeloAnulado() {
+  return (
+    <span className="inline-flex items-center rounded-selo border border-borda-forte px-2 font-bold whitespace-nowrap text-texto-suave">
+      Anulado
+    </span>
+  );
+}
+
 /**
  * Uma linha de lançamento: ícone, o que foi e como, e o valor à direita.
- * `riscado` mostra o estado "Desfeito"; `acao` é um botão opcional (Desfazer),
- * que fica embaixo do valor.
+ * `riscado` mostra o estado desfeito/anulado (com `rotuloRiscado` no lugar do
+ * "como"); `hora` entra antes do "como" (extrato do dia); `acao` é um botão
+ * opcional embaixo do valor (Desfazer, Restaurar, o "⋯" do extrato).
  */
 export function LinhaLancamento({
   lancamento: l,
   riscado = false,
+  rotuloRiscado = "Desfeito",
+  hora,
   acao,
 }: {
   lancamento: LancamentoSalvo;
   riscado?: boolean;
+  rotuloRiscado?: ReactNode;
+  hora?: string | null;
   acao?: ReactNode;
 }) {
   const categoria = categoriaDo(l);
@@ -56,7 +70,25 @@ export function LinhaLancamento({
           <TextoComNumeros>{l.descricao}</TextoComNumeros>
         </p>
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-texto-suave">
-          {riscado ? "Desfeito" : rotuloDoLancamento(l)}
+          {/* Um trecho só: a hora e o "como" quebram linha juntos, como frase. */}
+          {hora && !riscado ? (
+            <span>
+              <time dateTime={l.created_at} className="numero">
+                {hora}
+              </time>
+              {" · "}
+              {rotuloDoLancamento(l)}
+            </span>
+          ) : (
+            <>
+              {hora && (
+                <time dateTime={l.created_at} className="numero">
+                  {hora}
+                </time>
+              )}
+              {riscado ? rotuloRiscado : rotuloDoLancamento(l)}
+            </>
+          )}
           {categoria === "fiado" && !riscado && <SeloAReceber />}
         </p>
       </div>

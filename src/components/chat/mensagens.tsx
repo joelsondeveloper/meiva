@@ -17,6 +17,8 @@ type Props = {
   onDesfazer?: (mensagemId: string, lancamento: LancamentoSalvo) => void;
   /** Saldo de hoje, mostrado só no comprovante mais recente ("Caixa de hoje agora"). */
   caixaAgora?: number | null;
+  /** Anulado ou não, segundo o extrato de hoje (manda mais que `desfeitos`, que é só desta aba). */
+  anuladoNoDia?: ReadonlyMap<string, boolean>;
 };
 
 const hora = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
@@ -28,7 +30,15 @@ function horaDe(lancamentos: LancamentoSalvo[]): string | null {
   return Number.isNaN(data.getTime()) ? null : hora.format(data);
 }
 
-export function BolhaMensagem({ mensagem, desfazendo = null, onDesfazer, caixaAgora = null }: Props) {
+const SEM_ESTADO: ReadonlyMap<string, boolean> = new Map();
+
+export function BolhaMensagem({
+  mensagem,
+  desfazendo = null,
+  onDesfazer,
+  caixaAgora = null,
+  anuladoNoDia = SEM_ESTADO,
+}: Props) {
   if (mensagem.autor === "usuario") {
     return (
       <div className="ml-auto max-w-[85%] rounded-apoio rounded-br-md bg-primaria px-5 py-3 text-sobre-primaria sm:max-w-[28rem]">
@@ -51,7 +61,9 @@ export function BolhaMensagem({ mensagem, desfazendo = null, onDesfazer, caixaAg
           <Comprovante
             mensagemId={mensagem.id}
             lancamentos={mensagem.lancamentos}
-            desfeitos={mensagem.desfeitos}
+            desfeitos={mensagem.lancamentos
+              .filter((l) => anuladoNoDia.get(l.id) ?? mensagem.desfeitos.includes(l.id))
+              .map((l) => l.id)}
             desfazendo={desfazendo}
             onDesfazer={onDesfazer}
             caixaAgora={caixaAgora}
@@ -61,13 +73,9 @@ export function BolhaMensagem({ mensagem, desfazendo = null, onDesfazer, caixaAg
     );
   }
 
-  if (mensagem.tipo === "desfeito") {
-    // A linha do comprovante já mostra "Desfeito" riscado; aqui só o leitor de tela ouve o aviso.
-    return (
-      <p className="sr-only">
-        MEIva: {mensagem.texto}
-      </p>
-    );
+  if (mensagem.tipo === "desfeito" || mensagem.tipo === "nota") {
+    // Notas só vão no histórico para a IA; o aviso de desfazer já é anunciado ao leitor de tela.
+    return null;
   }
 
   return (

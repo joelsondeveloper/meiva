@@ -36,14 +36,20 @@ beforeEach(async () => {
 });
 
 describe("POST /api/lancamentos/:id/desfazer", () => {
-  test("200: anula e devolve o resumo; 404 na segunda vez", async () => {
+  test("200: anula e devolve o resumo; a segunda vez é inofensiva (200, nada muda)", async () => {
     const res = await post(id);
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.lancamento).toMatchObject({ id, anulado_em: expect.any(String) });
     expect(body.resumo.saldoAcumulado).toBe(0);
 
-    expect((await post(id)).status).toBe(404);
+    const segunda = await post(id);
+    expect(segunda.status).toBe(200);
+    expect((await segunda.json()).lancamento.anulado_em).toBe(body.lancamento.anulado_em);
+  });
+
+  test("404: id que não existe", async () => {
+    expect((await post("00000000-0000-4000-8000-999999999999")).status).toBe(404);
   });
 
   test("400: id inválido", async () => {

@@ -8,6 +8,21 @@ Fonte da verdade das cores: `src/app/globals.css`. Este documento explica o porq
 - **Equilíbrio:** fácil o bastante para uma pessoa idosa ou iniciante usar sem pedir ajuda, com um toque moderno que não afaste os mais jovens. Simples não é infantil; moderno não é cheio de efeito.
 - **Logo (aprovado em 27/11/2026):** o nome "MEIva" com "MEI" negrito e "va" normal, e o **I desenhado como cursor de texto** (serifas retas e curtas) em âmbar. Ícone: o M claro com o traço âmbar do cursor sublinhado, sobre petróleo. As letras são desenhos, não texto digitado. Frase da marca: "O caixa do seu negócio numa conversa." Regras, arquivos, respiro e tamanho mínimo: [docs/marca/guia.md](marca/guia.md). No app: `<Marca>` (`src/components/marca.tsx`, cores `--cor-marca` e `--cor-marca-cursor`) na lateral (24px de altura) e no topo do celular (20px); favicon, ícone e apple-icon em `src/app/`, manifesto em `src/app/manifest.ts`, ícones 192/512 e `og-image.png` em `public/`. O proxy libera só esses arquivos sem senha (`ARQUIVOS_PUBLICOS` em `src/proxy.ts`).
 
+## Convenção conhecida antes de invenção
+
+Para interações que o público já domina, a MEIva segue o padrão de mercado em **comportamento e posição**, sem copiar a identidade visual de ninguém (cores, ícones, formas e textos continuam os deste documento). Quem tem pouca familiaridade com tecnologia aprende uma vez, no app que já usa, e reconhece aqui.
+
+| De onde vem | O que seguimos | Como aparece na MEIva |
+| --- | --- | --- |
+| Apps de conversa | Um botão só no fim do campo, que é microfone com o campo vazio e enviar com texto | Botão redondo de 48px à direita do campo |
+| Apps de conversa | Separador de data no meio da lista | Etiqueta "Hoje" entre dois traços, em cima do extrato |
+| Apps de conversa e de banco | Tocar no item para ver o que dá para fazer com ele | Toque na linha (ou no "⋯", para quem não conhece o toque) abre a folha de ações |
+| Extrato de banco | Saldo em destaque, lista por dia, + e − na frente do valor, a hora em cada linha | "Saldo hoje" no topo, extrato do dia do mais antigo para o mais novo, "Saldo do dia" no fim |
+| Apps de e-mail e de banco | Aviso curto embaixo com "Desfazer" depois de uma ação | "Lançamento anulado. Desfazer" por 8 s, logo acima do campo |
+| Sistema do celular | Folha de ações que sobe de baixo; no computador, janela no meio | `<dialog>` modal nativo |
+
+**Onde a MEIva inventa:** o comprovante da anotação, a conta em aberto (fiado, em azul e fora do saldo, com o selo "a receber"), a paleta petróleo e âmbar, e o tom de balcão dos textos. Antes de inventar uma interação nova, a pergunta é: o público já tem um jeito de fazer isso em outro app que usa todo dia?
+
 ## Cores (paleta A, "Petróleo e Âmbar")
 
 | Token | Claro | Escuro | Papel |
@@ -22,6 +37,7 @@ Fonte da verdade das cores: `src/app/globals.css`. Este documento explica o porq
 | `entrada` | `#1d7343` | `#63c98d` | dinheiro que entrou |
 | `saida` | `#b0382a` | `#f2907f` | dinheiro que saiu (tijolo suave, não vermelho de alarme) |
 | `fiado` | `#2d5b9a` | `#8fb5ee` | a receber; azul, para não competir com o âmbar do botão |
+| `veu` | `#0c1514` | `#000000` | véu atrás da folha de ações, sempre com opacidade (`bg-veu/50`); não é cor de texto |
 
 Também existem as variações `-forte` (hover), `-suave` (fundos de ícone e de blocos), `borda`, `borda-forte` (3:1, contorno de campo), `foco` e `erro`.
 
@@ -88,6 +104,25 @@ Pisos que continuam valendo: corpo e campos ≥ 16px, entrelinha do corpo ≥ 1.
 - **Teclado aberto** (campo com foco, no celular): a barra de abas sai e o campo passa a respeitar `env(safe-area-inset-bottom)` sozinho (`--folga-campo`).
 - Sem verde de mensageiro e sem rabinho de balão: só os tokens deste documento.
 
+## Cobrar pelo WhatsApp (Fiados)
+
+- Na conta de cada pessoa, abaixo de "Registrar pagamento", só quando falta receber mais de R$ 0,00. Botão secundário (contorno), 56px, ícone genérico de mensagem + "Cobrar pelo WhatsApp". Sem logo e sem o verde do WhatsApp: o nome aparece só no texto.
+- Abre uma folha (`<dialog>` modal): no celular sobe de baixo; a partir de 640px fica no centro. Esc, "Fechar" e toque no fundo fecham e o foco volta ao botão.
+- Dentro: a mensagem pronta numa caixa editável (3 a 6 linhas, depois rola), "Sua chave Pix (opcional)" e três ações. "Abrir WhatsApp" é petróleo cheio (o âmbar continua sendo só o "Registrar pagamento" da tela); "Copiar texto" e "Fechar" têm contorno.
+- O texto sai de `src/lib/fiados/cobranca.ts` (função pura, com testes). O link é `https://wa.me/?text=…` sem número: a pessoa escolhe o contato no WhatsApp. Nada é gravado, nenhum telefone é guardado; a chave Pix fica só no `localStorage` do aparelho.
+- Screenshots em `docs/screenshots/cobrar-whatsapp/`.
+
+## Extrato de hoje e ações (Conversa)
+
+- **Quando aparece:** se houver anotações hoje (mesmo anuladas), a Conversa mostra o extrato do dia em cima, antes das mensagens da conversa. Sem nada hoje e sem conversa, ficam as boas-vindas com os exemplos.
+- **Linha:** ícone da categoria, o que foi (negrito), "hora · como" (`08:12 · Venda no Pix`), e à direita o valor com sinal + ou − na cor da categoria. Fiado em azul, sem sinal, com o selo "a receber" (fora do saldo). Embaixo do valor, o botão "⋯" (48×48px, `aria-label="Ações: pudim, R$ 50,00, às 08:12"`). Ele fica embaixo, e não numa coluna à direita, para a descrição não espremer em 320px. No fim: "Saldo do dia".
+- **Toque:** a linha inteira abre a folha de ações; o "⋯" faz o mesmo e é o caminho para teclado e leitor de tela.
+- **Folha de ações:** título com a hora ("Anotado às 08:12"), a linha em destaque e dois botões de 56px: **Corrigir** (lápis) e **Anular** (círculo cortado, em tijolo). Fecha com Esc, com o X ou tocando fora, e devolve o foco a quem abriu.
+- **Anular:** pede confirmação ("Anular esta anotação?", com o que muda no caixa e nos fiados) e um botão cheio em tijolo "Sim, anular". Depois, o aviso "Lançamento anulado." com **Desfazer**, por 8 s (o tempo para enquanto o dedo, o mouse ou o foco estão nele), anunciado por `aria-live`.
+- **Anulado:** fica na lista, riscado e em cinza, com a etiqueta "Anulado" (selo de contorno) e o botão **Restaurar**. Não conta no saldo, no "dinheiro no caixa" nem nos fiados.
+- **Corrigir:** formulário com valor (com "R$" na frente, teclado numérico, aceita "49,90", "49.90" e "1.234,56"), "O que foi" e a forma de pagamento em botões (nada de menu suspenso), já preenchidos. Para venda fiado e pagamento de fiado, aparece a pessoa. Salvar anula o antigo e cria o novo (o antigo continua na lista, riscado); o aviso "Lançamento corrigido." tem **Desfazer**.
+- **Palavra "lançamento":** a regra de Textos evita "lançamento" na tela, mas os avisos "Lançamento anulado/corrigido/restaurado" usam a palavra por pedido do dono do produto (29/11/2026). No resto (títulos, erros) a tela diz "anotação".
+
 ## Movimento
 
 O movimento só aparece em resposta a uma ação da pessoa e dura pouco.
@@ -97,9 +132,12 @@ O movimento só aparece em resposta a uma ação da pessoa e dura pouco.
 | Mensagem entrando | sim | aparece e sobe 6px, 180ms, ease-out forte (`animate-entrar`) |
 | Lançamento entrando (comprovante) | sim | as linhas entram uma depois da outra, 50ms entre elas |
 | Desfazer | sim | a linha fica cinza e riscada, transição de cor de 200ms |
+| Folha de ações | sim | sobe 24px e aparece, 200ms, ease-out forte (`animate-subir-folha`); só aparece com reduced-motion |
+| Aviso "Desfazer" | sim | entra como as mensagens (`animate-entrar`); some sozinho depois de 8 s, sem animação de saída |
 | Apertar botão | sim | `scale(0.97–0.99)` por 150ms |
 | Trocar de aba | só o traço | a página troca na hora; o traço da aba cresce em 200ms |
 | Abrir pessoa no Fiados | sim | o detalhe entra com `animate-entrar` |
+| Abrir a folha "Cobrar pelo WhatsApp" | sim | o conteúdo entra com `animate-entrar`; só fade com reduced-motion |
 | Trocar período no Resumo | sim | as barras mudam de escala (transform) em 250ms, ease-in-out |
 | Esperando resposta | sim | três pontos pulsando (trabalho em andamento) |
 | Gravando áudio | sim | ponto pulsando devagar (opacidade, 1,2s) ao lado de "Gravando 0:07"; parado com reduced-motion |

@@ -1,6 +1,9 @@
+import type { Correcao } from "@/lib/lancamentos/acoes";
 import type {
   MensagemChat,
+  RespostaCorrigir,
   RespostaDesfazer,
+  RespostaRestaurar,
   RespostaInterpret,
   RespostaListagem,
 } from "@/lib/lancamentos/tipos";
@@ -95,8 +98,21 @@ export function transcreverAudio(audio: Blob, signal?: AbortSignal) {
 export const buscarDia = () =>
   chamarApi<RespostaListagem>("/api/lancamentos", { cache: "no-store" });
 
-/** Desfaz um lançamento. No servidor é soft delete: a linha fica, marcada como anulada. */
+/**
+ * Desfaz (anula) um lançamento. No servidor é soft delete: a linha fica,
+ * marcada como anulada. Anular de novo não muda nada.
+ */
 export const desfazerLancamento = (id: string) =>
   chamarApi<RespostaDesfazer>(`/api/lancamentos/${encodeURIComponent(id)}/desfazer`, {
     method: "POST",
   });
+
+/** Traz de volta um lançamento anulado (o "Desfazer" do aviso e o "Restaurar" do extrato). */
+export const restaurarLancamento = (id: string) =>
+  chamarApi<RespostaRestaurar>(`/api/lancamentos/${encodeURIComponent(id)}/restaurar`, {
+    method: "POST",
+  });
+
+/** Corrige: o servidor anula o antigo e cria o novo (o histórico fica). Valores em centavos. */
+export const corrigirLancamento = (id: string, correcao: Correcao) =>
+  chamarApi<RespostaCorrigir>(`/api/lancamentos/${encodeURIComponent(id)}/corrigir`, json("POST", correcao));

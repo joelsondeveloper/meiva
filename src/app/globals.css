@@ -63,6 +63,8 @@
   --cor-fiado-suave: #e8eef8;
   --cor-erro: #b0382a;
   --cor-erro-suave: #faeae6;
+  /* Véu atrás da folha de ações (usado com opacidade: bg-veu/50). */
+  --cor-veu: #0c1514;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -103,6 +105,7 @@
     --cor-fiado-suave: #18243a;
     --cor-erro: #f2907f;
     --cor-erro-suave: #341b17;
+    --cor-veu: #000000;
   }
 }
 
@@ -137,6 +140,7 @@
   --color-fiado-suave: var(--cor-fiado-suave);
   --color-erro: var(--cor-erro);
   --color-erro-suave: var(--cor-erro-suave);
+  --color-veu: var(--cor-veu);
 
   /*
    * Depois da Atkinson, duas fontes de reserva com as medidas ajustadas
@@ -217,6 +221,8 @@
   --animate-pulsar: pulsar 1.2s ease-in-out infinite alternate;
   /* Troca de ícone do microfone: fade + leve escala, 150ms. */
   --animate-trocar-icone: trocar-icone 150ms var(--ease-saida) both;
+  /* Folha de ações subindo de baixo (celular); com movimento reduzido, só aparece. */
+  --animate-subir-folha: subir-folha 200ms var(--ease-saida) both;
 
   @keyframes aparecer {
     from {
@@ -234,6 +240,13 @@
     from {
       opacity: 0;
       transform: scale(0.8);
+    }
+  }
+
+  @keyframes subir-folha {
+    from {
+      opacity: 0;
+      transform: translateY(1.5rem);
     }
   }
 
@@ -354,6 +367,7 @@
     :root {
       --animate-entrar: aparecer 180ms ease both;
       --animate-trocar-icone: aparecer 150ms ease both;
+      --animate-subir-folha: aparecer 180ms ease both;
     }
     *,
     *::before,
