@@ -9,22 +9,52 @@ import { somarDias } from "./periodo";
  * Repositório usado pelas páginas Resumo e Fiados (server components) e pelas
  * rotas /api/lancamentos (listar, anular, restaurar, corrigir).
  *
- * Normalmente é o Supabase. Só em desenvolvimento, com MEIVA_DADOS_DEMO=1,
+ * Normalmente é o Supabase. Só em desenvolvimento, com MEIVA_DADOS_DEMO=1 (ou outro cenário),
  * usa um repositório em memória com dados fictícios: serve para tirar os
  * screenshots de docs/ sem expor dados reais. Em produção isso nunca liga.
  */
 export function repositorioDasPaginas(): RepositorioLancamentos {
-  if (process.env.NODE_ENV !== "production" && process.env.MEIVA_DADOS_DEMO === "1") {
-    demo ??= new RepositorioMemoria(dadosDemo(hojeBR()));
+  const cenario = cenarioDemoAtivo();
+  if (cenario) {
+    demo ??= new RepositorioMemoria(dadosDemo(hojeBR(), cenario));
     return demo;
   }
   return repositorioSupabase;
 }
 
+/**
+ * Cenário de dados fictícios pedido em MEIVA_DADOS_DEMO, ou null.
+ * Em produção (NODE_ENV=production ou VERCEL_ENV=production) a variável é
+ * sempre ignorada, mesmo que alguém a configure por engano na Vercel.
+ */
+export function cenarioDemoAtivo(
+  env: Record<string, string | undefined> = process.env,
+): CenarioDemo | null {
+  if (env.NODE_ENV === "production" || env.VERCEL_ENV === "production") return null;
+  const cenario = env.MEIVA_DADOS_DEMO;
+  return cenario && Object.hasOwn(CENARIOS_DEMO, cenario) ? (cenario as CenarioDemo) : null;
+}
+
 let demo: RepositorioMemoria | undefined;
 
-/** Uma semana de uma doceria pequena, terminando em `hoje` (8 anotações hoje). Nomes fictícios. */
-export function dadosDemo(hoje: string): (Lancamento & { created_at: string })[] {
+/**
+ * Cenários dos screenshots. "1" é a semana padrão; os outros trocam só o dia
+ * de hoje, para mostrar estados do Resumo (MEIVA_DADOS_DEMO=so-pix etc.).
+ */
+const CENARIOS_DEMO = {
+  "1": "semana padrão (hoje: Pix, dinheiro e um fiado em aberto)",
+  varias: "hoje: Pix, dinheiro, cartão e uma venda sem forma informada",
+  "so-pix": "hoje: só vendas no Pix",
+  "sem-entradas": "hoje: só um gasto, nenhuma entrada",
+} as const;
+
+type CenarioDemo = keyof typeof CENARIOS_DEMO;
+
+/** Uma semana de uma doceria pequena, terminando em `hoje` (8 anotações hoje no cenário "1"). Nomes fictícios. */
+export function dadosDemo(
+  hoje: string,
+  cenario: CenarioDemo = "1",
+): (Lancamento & { created_at: string })[] {
   const dia = (n: number) => somarDias(hoje, -n);
   const l = (
     n: number,
@@ -46,7 +76,7 @@ export function dadosDemo(hoje: string): (Lancamento & { created_at: string })[]
     created_at: new Date(`${dia(n)}T${hora}:00-03:00`).toISOString(),
   });
 
-  return [
+  const semana = [
     l(12, "aporte", 300, "troco para começar", "dinheiro"),
     l(9, "venda", 180, "encomenda de bolo de aniversário", "pix"),
     l(9, "despesa", 95, "farinha, açúcar e ovos", "dinheiro"),
@@ -80,4 +110,19 @@ export function dadosDemo(hoje: string): (Lancamento & { created_at: string })[]
     l(0, "venda", 24, "8 brigadeiros", "pix", null, "13:15"),
     l(0, "venda", 40, "bolo de cenoura", "fiado", "Marta", "14:30"),
   ];
+  if (cenario === "1") return semana;
+
+  const hojeDoCenario: Record<Exclude<CenarioDemo, "1">, (Lancamento & { created_at: string })[]> = {
+    varias: [
+      l(0, "venda", 50, "pudim", "pix"),
+      l(0, "venda", 120, "bolo de chocolate", "pix"),
+      l(0, "venda", 36, "12 brigadeiros", "dinheiro"),
+      l(0, "venda", 45, "3 fatias de torta", "cartao"),
+      l(0, "venda", 15, "brownie", null),
+      l(0, "despesa", 18, "leite condensado", "dinheiro"),
+    ],
+    "so-pix": [l(0, "venda", 50, "pudim", "pix"), l(0, "venda", 80, "torta de limão", "pix")],
+    "sem-entradas": [l(0, "despesa", 18, "leite condensado", "dinheiro")],
+  };
+  return [...semana.filter((x) => x.data !== hoje), ...hojeDoCenario[cenario]];
 }

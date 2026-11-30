@@ -2,13 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { IconeAvancar, IconeEntrada, IconeFiado, IconeSaida } from "@/components/icones";
+import { IconeAvancar, IconeEntrada, IconeFiado, IconeRetirada, IconeSaida } from "@/components/icones";
 import { LinhaLancamento, SeloAReceber } from "@/components/lancamento/linha";
 import { BotaoPrincipal, BotaoSecundario, Carregando, Pagina, Vazio } from "@/components/pagina";
 import { Valor } from "@/components/valor";
 import { inicioDoPeriodo, legendaDoPeriodo, lerPeriodo, PERIODOS, type Periodo } from "@/lib/dados/periodo";
 import { repositorioDasPaginas } from "@/lib/dados/repositorio";
 import { hojeBR } from "@/lib/datas";
+import { agruparEntradasPorForma, type EntradasPorForma } from "@/lib/lancamentos/formas";
 import { montarResumoCaixa } from "@/lib/lancamentos/resumo";
 import { calcularSaldo } from "@/lib/lancamentos/saldo";
 
@@ -58,6 +59,7 @@ async function ConteudoResumo({ searchParams }: Pick<PageProps<"/resumo">, "sear
   }
 
   const periodoSaldo = calcularSaldo(doPeriodo);
+  const porForma = agruparEntradasPorForma(doPeriodo);
   const pessoas = caixa.aReceber.porPessoa.length;
 
   return (
@@ -87,7 +89,14 @@ async function ConteudoResumo({ searchParams }: Pick<PageProps<"/resumo">, "sear
           <BotaoPrincipal href="/">Anotar uma venda</BotaoPrincipal>
         </div>
 
-        <EntrouSaiu periodo={periodo} entradas={periodoSaldo.entradas} saidas={periodoSaldo.saidas} />
+        <EntrouSaiu
+          periodo={periodo}
+          entradas={periodoSaldo.entradas}
+          saidas={periodoSaldo.saidas}
+          retiradas={periodoSaldo.retiradas}
+        />
+
+        <ComoEntrou periodo={periodo} porForma={porForma} />
       </div>
 
       <div className="flex flex-col gap-8">
@@ -139,7 +148,17 @@ async function ConteudoResumo({ searchParams }: Pick<PageProps<"/resumo">, "sear
  * Entrou e saiu no período, com barras simples. Os valores estão sempre
  * escritos ao lado: a barra só ajuda a comparar, não é a única informação.
  */
-function EntrouSaiu({ periodo, entradas, saidas }: { periodo: Periodo; entradas: number; saidas: number }) {
+function EntrouSaiu({
+  periodo,
+  entradas,
+  saidas,
+  retiradas,
+}: {
+  periodo: Periodo;
+  entradas: number;
+  saidas: number;
+  retiradas: number;
+}) {
   const maior = Math.max(entradas, saidas, 1);
   const sobra = entradas - saidas;
   const legenda = legendaDoPeriodo(periodo);
@@ -181,6 +200,85 @@ function EntrouSaiu({ periodo, entradas, saidas }: { periodo: Periodo; entradas:
         {legenda}.
         <span className="block text-base text-texto-suave">Fiado só conta quando a pessoa paga.</span>
       </p>
+
+      {/* Dinheiro do negócio x dinheiro da casa: só aparece quando houve retirada. */}
+      {retiradas > 0 && (
+        <p className="mt-4 flex items-start gap-3 text-lg">
+          <IconeRetirada className="mt-1 size-6 shrink-0 text-saida" />
+          <span>
+            Você tirou para você: <Valor centavos={retiradas} className="font-bold" /> {legenda}.
+            <span className="block text-base text-texto-suave">Já está somado no que saiu.</span>
+          </span>
+        </p>
+      )}
+    </section>
+  );
+}
+
+/**
+ * "Como o dinheiro entrou": as entradas do período por forma de pagamento,
+ * como num extrato (rótulo, valor com sinal e percentual escritos; a barra
+ * só ajuda a comparar). O fiado fica numa linha separada, fora do total.
+ */
+function ComoEntrou({ periodo, porForma }: { periodo: Periodo; porForma: EntradasPorForma }) {
+  const legenda = legendaDoPeriodo(periodo);
+  const { total, formas, aReceber } = porForma;
+
+  return (
+    <section aria-labelledby="formas-titulo" className="border-t border-borda pt-6">
+      <h2 id="formas-titulo" className="text-xl font-bold">
+        Como o dinheiro entrou
+      </h2>
+
+      {total === 0 ? (
+        <p className="mt-2 text-texto-suave">Nenhum dinheiro entrou {legenda}.</p>
+      ) : (
+        <>
+          <p className="mt-1 text-texto-suave">
+            <Valor centavos={total} /> {legenda}, por forma de pagamento.
+          </p>
+          <ul role="list" className="mt-2 divide-y divide-borda">
+            {formas.map((f) => (
+              <li key={f.forma} className="flex flex-col gap-2 py-3">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                  <span className="font-bold">{f.rotulo}</span>
+                  <Valor centavos={f.valor_centavos} sinal="+" className="text-xl font-bold text-entrada" />
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className="h-3 flex-1 overflow-hidden rounded-full bg-borda" aria-hidden="true">
+                    <div
+                      data-sem-movimento-reduzido
+                      className="h-full origin-left rounded-full bg-entrada transition-[scale] duration-[250ms] ease-[var(--ease-movimento)]"
+                      style={{ scale: `${Math.round((f.valor_centavos / total) * 1000) / 1000} 1` }}
+                    />
+                  </div>
+                  <span className="min-w-12 shrink-0 text-right text-texto-suave">
+                    {f.percentual === 0 ? "menos de 1%" : `${f.percentual}%`}
+                    <span className="sr-only"> do que entrou</span>
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {aReceber > 0 && (
+        <dl className="mt-2 border-t border-borda pt-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+            <dt className="flex items-center gap-2">
+              <IconeFiado className="size-5 shrink-0 self-center text-fiado" />
+              Vendido no fiado (fora do saldo)
+            </dt>
+            <dd className="text-xl font-bold text-fiado">
+              <Valor centavos={aReceber} />
+            </dd>
+            <dd className="mt-1 basis-full text-texto-suave">
+              Vendido fiado {legenda}. Entra no caixa quando a pessoa pagar.
+            </dd>
+          </div>
+        </dl>
+      )}
     </section>
   );
 }
