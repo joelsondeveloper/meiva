@@ -202,3 +202,36 @@ export const IconeAbrirFora = (p: P) => (
     <path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
   </Icone>
 );
+
+/** Mais ações (o "⋯" da linha do extrato). Preenchido: três pontos de traço sumiriam. */
+export const IconeMaisAcoes = (p: P) => (
+  <Icone {...p}>
+    <circle cx="5" cy="12" r="1.25" fill="currentColor" />
+    <circle cx="12" cy="12" r="1.25" fill="currentColor" />
+    <circle cx="19" cy="12" r="1.25" fill="currentColor" />
+  </Icone>
+);
+
+/** Corrigir: lápis. */
+export const IconeCorrigir = (p: P) => (
+  <Icone {...p}>
+    <path d="M4 20h4L19 9a2.83 2.83 0 0 0-4-4L4 16v4Z" />
+    <path d="m13.5 6.5 4 4" />
+  </Icone>
+);
+
+/** Anular: círculo cortado (deixa de contar, mas não some). */
+export const IconeAnular = (p: P) => (
+  <Icone {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="m5.6 5.6 12.8 12.8" />
+  </Icone>
+);
+
+/** Fechar. */
+export const IconeFechar = (p: P) => (
+  <Icone {...p}>
+    <path d="M6 6l12 12" />
+    <path d="M18 6 6 18" />
+  </Icone>
+);

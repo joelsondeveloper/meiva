@@ -4,6 +4,7 @@ import type {
   FiltroLancamentos,
   LancamentoSalvo,
   RepositorioLancamentos,
+  Substituicao,
 } from "@/lib/lancamentos/tipos";
 
 /**
@@ -15,8 +16,9 @@ export class RepositorioMemoria implements RepositorioLancamentos {
   private linhas: LancamentoSalvo[] = [];
   private seq = 0;
 
-  constructor(iniciais: readonly Lancamento[] = []) {
-    for (const l of iniciais) this.criar(l);
+  /** `created_at` opcional nos iniciais: os dados de demonstração usam horas de verdade. */
+  constructor(iniciais: readonly (Lancamento & { created_at?: string })[] = []) {
+    for (const { created_at, ...l } of iniciais) this.criar(l, created_at);
   }
 
   /** Estado completo, incluindo anulados (para conferir o resultado de um cenário). */
@@ -24,12 +26,12 @@ export class RepositorioMemoria implements RepositorioLancamentos {
     return this.linhas.map((l) => ({ ...l }));
   }
 
-  private criar(l: Lancamento): LancamentoSalvo {
+  private criar(l: Lancamento, createdAt?: string): LancamentoSalvo {
     this.seq++;
     const salvo: LancamentoSalvo = {
       ...l,
       id: `00000000-0000-4000-8000-${String(this.seq).padStart(12, "0")}`,
-      created_at: new Date(Date.UTC(2026, 0, 1, 0, 0, this.seq)).toISOString(),
+      created_at: createdAt ?? new Date(Date.UTC(2026, 0, 1, 0, 0, this.seq)).toISOString(),
       anulado_em: null,
     };
     this.linhas.push(salvo);
@@ -45,7 +47,7 @@ export class RepositorioMemoria implements RepositorioLancamentos {
   }
 
   async listar(filtro: FiltroLancamentos = {}) {
-    return this.ativos()
+    return (filtro.incluirAnulados ? this.linhas : this.ativos())
       .filter((l) => (!filtro.de || l.data >= filtro.de) && (!filtro.ate || l.data <= filtro.ate))
       .sort((a, b) => a.data.localeCompare(b.data) || a.created_at.localeCompare(b.created_at))
       .map((l) => ({ ...l }));
@@ -74,6 +76,19 @@ export class RepositorioMemoria implements RepositorioLancamentos {
     if (!l) return null;
     l.anulado_em = new Date(Date.UTC(2026, 0, 1, 1, 0, ++this.seq)).toISOString();
     return { ...l };
+  }
+
+  async restaurar(id: string) {
+    const l = this.linhas.find((x) => x.id === id && x.anulado_em);
+    if (!l) return null;
+    l.anulado_em = null;
+    return { ...l };
+  }
+
+  async substituir(id: string, novo: Lancamento): Promise<Substituicao | null> {
+    const anulado = await this.anular(id);
+    if (!anulado) return null;
+    return { anulado, criado: this.criar(novo, anulado.created_at) };
   }
 
   async atualizar(id: string, campos: CamposCorrecao) {
