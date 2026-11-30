@@ -60,6 +60,17 @@ export function dadosDemo(hoje: string): (Lancamento & { created_at: string })[]
     l(2, "recebimento_fiado", 20, "Marta pagou parte", "pix", "Marta"),
     l(1, "venda", 90, "3 pudins", "dinheiro"),
     l(1, "despesa", 30, "conta de luz", "pix"),
+    // Rosa: 7 fiados pequenos (a cobrança lista 5 e diz "e mais 2").
+    l(11, "venda", 7, "café com bolo", "fiado", "Rosa Lima"),
+    l(10, "venda", 5, "brigadeiro", "fiado", "Rosa Lima"),
+    l(8, "venda", 6, "fatia de torta", "fiado", "Rosa Lima"),
+    l(6, "venda", 4, "beijinho", "fiado", "Rosa Lima"),
+    l(5, "venda", 8, "pudim pequeno", "fiado", "Rosa Lima"),
+    l(3, "venda", 5, "brigadeiro", "fiado", "Rosa Lima"),
+    l(1, "venda", 10, "bolo de pote", "fiado", "Rosa Lima"),
+    // Paulo: comprou fiado e já pagou tudo (não aparece na lista, não recebe cobrança).
+    l(7, "venda", 30, "bolo de fubá", "fiado", "Paulo"),
+    l(2, "recebimento_fiado", 30, "Paulo pagou", "pix", "Paulo"),
     l(0, "venda", 50, "pudim", "pix", null, "08:12"),
     l(0, "venda", 36, "12 brigadeiros", "dinheiro", null, "09:05"),
     l(0, "despesa", 18, "leite condensado", "dinheiro", null, "09:40"),

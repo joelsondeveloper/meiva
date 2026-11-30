@@ -177,6 +177,32 @@ export const IconeParar = (p: P) => (
   </Icone>
 );
 
+/** Cobrar pelo WhatsApp: balão de mensagem genérico com linhas de texto (sem logo de mensageiro). */
+export const IconeMensagem = (p: P) => (
+  <Icone {...p}>
+    <path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5 4V6a1 1 0 0 1 1-1z" />
+    <path d="M8 9.5h8" />
+    <path d="M8 13h5" />
+  </Icone>
+);
+
+/** Copiar texto: duas folhas. */
+export const IconeCopiar = (p: P) => (
+  <Icone {...p}>
+    <rect x="8" y="8" width="12" height="12" rx="2" />
+    <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
+  </Icone>
+);
+
+/** Abrir em outro app: seta saindo da caixa. */
+export const IconeAbrirFora = (p: P) => (
+  <Icone {...p}>
+    <path d="M14 4h6v6" />
+    <path d="M20 4 11 13" />
+    <path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+  </Icone>
+);
+
 /** Mais ações (o "⋯" da linha do extrato). Preenchido: três pontos de traço sumiriam. */
 export const IconeMaisAcoes = (p: P) => (
   <Icone {...p}>

@@ -2,11 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { CobrarWhatsApp } from "@/components/fiados/cobrar-whatsapp";
 import { IconeAvancar, IconeVoltar } from "@/components/icones";
 import { LinhaLancamento } from "@/components/lancamento/linha";
 import { BotaoPrincipal, BotaoSecundario, Carregando, Pagina, Vazio } from "@/components/pagina";
 import { Valor } from "@/components/valor";
 import { dataPorExtenso } from "@/lib/dados/periodo";
+import { hojeBR } from "@/lib/datas";
 import { repositorioDasPaginas } from "@/lib/dados/repositorio";
 import { normalizarPessoa } from "@/lib/lancamentos/pessoa";
 import { calcularAReceber, type DevedorResumo } from "@/lib/lancamentos/saldo";
@@ -155,6 +157,12 @@ function DetalhePessoa({ devedor: d }: { devedor: Devedor }) {
           </BotaoPrincipal>
         </div>
         <p className="mt-2 text-texto-suave">Abre a Conversa com a frase pronta. Você só completa o valor.</p>
+        {/* Só aparece com valor em aberto: ninguém recebe cobrança de R$ 0,00. */}
+        {d.valor_centavos > 0 && (
+          <div className="mt-6">
+            <CobrarWhatsApp pessoa={d.pessoa} historico={d.historico} hoje={hojeBR()} />
+          </div>
+        )}
       </div>
 
       <div>

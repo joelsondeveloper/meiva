@@ -104,6 +104,14 @@ Pisos que continuam valendo: corpo e campos ≥ 16px, entrelinha do corpo ≥ 1.
 - **Teclado aberto** (campo com foco, no celular): a barra de abas sai e o campo passa a respeitar `env(safe-area-inset-bottom)` sozinho (`--folga-campo`).
 - Sem verde de mensageiro e sem rabinho de balão: só os tokens deste documento.
 
+## Cobrar pelo WhatsApp (Fiados)
+
+- Na conta de cada pessoa, abaixo de "Registrar pagamento", só quando falta receber mais de R$ 0,00. Botão secundário (contorno), 56px, ícone genérico de mensagem + "Cobrar pelo WhatsApp". Sem logo e sem o verde do WhatsApp: o nome aparece só no texto.
+- Abre uma folha (`<dialog>` modal): no celular sobe de baixo; a partir de 640px fica no centro. Esc, "Fechar" e toque no fundo fecham e o foco volta ao botão.
+- Dentro: a mensagem pronta numa caixa editável (3 a 6 linhas, depois rola), "Sua chave Pix (opcional)" e três ações. "Abrir WhatsApp" é petróleo cheio (o âmbar continua sendo só o "Registrar pagamento" da tela); "Copiar texto" e "Fechar" têm contorno.
+- O texto sai de `src/lib/fiados/cobranca.ts` (função pura, com testes). O link é `https://wa.me/?text=…` sem número: a pessoa escolhe o contato no WhatsApp. Nada é gravado, nenhum telefone é guardado; a chave Pix fica só no `localStorage` do aparelho.
+- Screenshots em `docs/screenshots/cobrar-whatsapp/`.
+
 ## Extrato de hoje e ações (Conversa)
 
 - **Quando aparece:** se houver anotações hoje (mesmo anuladas), a Conversa mostra o extrato do dia em cima, antes das mensagens da conversa. Sem nada hoje e sem conversa, ficam as boas-vindas com os exemplos.
@@ -129,6 +137,7 @@ O movimento só aparece em resposta a uma ação da pessoa e dura pouco.
 | Apertar botão | sim | `scale(0.97–0.99)` por 150ms |
 | Trocar de aba | só o traço | a página troca na hora; o traço da aba cresce em 200ms |
 | Abrir pessoa no Fiados | sim | o detalhe entra com `animate-entrar` |
+| Abrir a folha "Cobrar pelo WhatsApp" | sim | o conteúdo entra com `animate-entrar`; só fade com reduced-motion |
 | Trocar período no Resumo | sim | as barras mudam de escala (transform) em 250ms, ease-in-out |
 | Esperando resposta | sim | três pontos pulsando (trabalho em andamento) |
 | Gravando áudio | sim | ponto pulsando devagar (opacidade, 1,2s) ao lado de "Gravando 0:07"; parado com reduced-motion |
