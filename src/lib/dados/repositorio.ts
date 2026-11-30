@@ -13,8 +13,9 @@ import { somarDias } from "./periodo";
  * screenshots de docs/ sem expor dados reais. Em produção isso nunca liga.
  */
 export function repositorioDasPaginas(): RepositorioLancamentos {
-  if (process.env.NODE_ENV !== "production" && process.env.MEIVA_DADOS_DEMO === "1") {
-    demo ??= new RepositorioMemoria(dadosDemo(hojeBR()));
+  const cenario = process.env.MEIVA_DADOS_DEMO;
+  if (process.env.NODE_ENV !== "production" && cenario && cenario in CENARIOS_DEMO) {
+    demo ??= new RepositorioMemoria(dadosDemo(hojeBR(), cenario as CenarioDemo));
     return demo;
   }
   return repositorioSupabase;
@@ -22,8 +23,21 @@ export function repositorioDasPaginas(): RepositorioLancamentos {
 
 let demo: RepositorioMemoria | undefined;
 
+/**
+ * Cenários dos screenshots. "1" é a semana padrão; os outros trocam só o dia
+ * de hoje, para mostrar estados do Resumo (MEIVA_DADOS_DEMO=so-pix etc.).
+ */
+const CENARIOS_DEMO = {
+  "1": "semana padrão (hoje: Pix, dinheiro e um fiado em aberto)",
+  varias: "hoje: Pix, dinheiro, cartão e uma venda sem forma informada",
+  "so-pix": "hoje: só vendas no Pix",
+  "sem-entradas": "hoje: só um gasto, nenhuma entrada",
+} as const;
+
+type CenarioDemo = keyof typeof CENARIOS_DEMO;
+
 /** Uma semana de uma doceria pequena, terminando em `hoje`. Nomes fictícios. */
-export function dadosDemo(hoje: string): Lancamento[] {
+export function dadosDemo(hoje: string, cenario: CenarioDemo = "1"): Lancamento[] {
   const dia = (n: number) => somarDias(hoje, -n);
   const l = (
     n: number,
@@ -42,7 +56,7 @@ export function dadosDemo(hoje: string): Lancamento[] {
     pessoa,
   });
 
-  return [
+  const semana = [
     l(12, "aporte", 300, "troco para começar", "dinheiro"),
     l(9, "venda", 180, "encomenda de bolo de aniversário", "pix"),
     l(9, "despesa", 95, "farinha, açúcar e ovos", "dinheiro"),
@@ -61,4 +75,19 @@ export function dadosDemo(hoje: string): Lancamento[] {
     l(0, "despesa", 18, "leite condensado", "dinheiro"),
     l(0, "venda", 40, "bolo de cenoura", "fiado", "Marta"),
   ];
+  if (cenario === "1") return semana;
+
+  const hojeDoCenario: Record<Exclude<CenarioDemo, "1">, Lancamento[]> = {
+    varias: [
+      l(0, "venda", 50, "pudim", "pix"),
+      l(0, "venda", 120, "bolo de chocolate", "pix"),
+      l(0, "venda", 36, "12 brigadeiros", "dinheiro"),
+      l(0, "venda", 45, "3 fatias de torta", "cartao"),
+      l(0, "venda", 15, "brownie", null),
+      l(0, "despesa", 18, "leite condensado", "dinheiro"),
+    ],
+    "so-pix": [l(0, "venda", 50, "pudim", "pix"), l(0, "venda", 80, "torta de limão", "pix")],
+    "sem-entradas": [l(0, "despesa", 18, "leite condensado", "dinheiro")],
+  };
+  return [...semana.filter((x) => x.data !== hoje), ...hojeDoCenario[cenario]];
 }
