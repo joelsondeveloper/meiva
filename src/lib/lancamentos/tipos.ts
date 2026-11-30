@@ -23,12 +23,18 @@ export type FiltroLancamentos = {
   de?: string;
   /** Data final (inclusive), YYYY-MM-DD. */
   ate?: string;
+  /** Também traz os anulados (para o extrato do dia mostrar riscados). Padrão: false. */
+  incluirAnulados?: boolean;
 };
+
+/** Resultado da correção: o antigo fica anulado (histórico) e o novo passa a contar. */
+export type Substituicao = { anulado: LancamentoSalvo; criado: LancamentoSalvo };
 
 /**
  * Acesso aos lançamentos. Implementado pelo Supabase (repository.ts) e em
  * memória (agente/repositorio-memoria.ts, para testes e comparação de modelos).
- * Todas as consultas ignoram anulados, exceto buscarPorId.
+ * Todas as consultas ignoram anulados, exceto buscarPorId e listar com
+ * `incluirAnulados`.
  */
 export interface RepositorioLancamentos {
   inserir(lancamentos: readonly Lancamento[]): Promise<LancamentoSalvo[]>;
@@ -39,7 +45,16 @@ export interface RepositorioLancamentos {
   ultimos(n: number): Promise<LancamentoSalvo[]>;
   /** Inclui anulados (para saber se já foi desfeito). */
   buscarPorId(id: string): Promise<LancamentoSalvo | null>;
+  /** Marca como anulado. null se não existe ou já estava anulado. */
   anular(id: string): Promise<LancamentoSalvo | null>;
+  /** Tira a marca de anulado. null se não existe ou não estava anulado. */
+  restaurar(id: string): Promise<LancamentoSalvo | null>;
+  /**
+   * Corrigir sem perder histórico: anula `id` e cria `novo` na mesma operação
+   * (o novo herda o created_at do antigo, para ficar no mesmo lugar do dia).
+   * null se `id` não existe ou já estava anulado (e aí nada é criado).
+   */
+  substituir(id: string, novo: Lancamento): Promise<Substituicao | null>;
   atualizar(id: string, campos: CamposCorrecao): Promise<LancamentoSalvo | null>;
 }
 
@@ -61,5 +76,11 @@ export type RespostaDesfazer = {
   lancamento: LancamentoSalvo;
   resumo: ResumoCaixa;
 };
+
+/** POST /api/lancamentos/:id/restaurar. */
+export type RespostaRestaurar = RespostaDesfazer;
+
+/** POST /api/lancamentos/:id/corrigir. */
+export type RespostaCorrigir = Substituicao & { resumo: ResumoCaixa };
 
 export type RespostaErro = { error: string };

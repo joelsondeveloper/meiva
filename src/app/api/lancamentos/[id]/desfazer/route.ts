@@ -1,15 +1,15 @@
 import { z } from "zod";
-import { desfazerLancamento, ErroFerramenta } from "@/lib/agente/ferramentas";
-import { hojeBR } from "@/lib/datas";
-import { repositorioSupabase } from "@/lib/lancamentos/repository";
+import { repositorioDasPaginas } from "@/lib/dados/repositorio";
+import { anularLancamento } from "@/lib/lancamentos/acoes";
 import { montarResumoCaixa } from "@/lib/lancamentos/resumo";
 import type { RespostaDesfazer } from "@/lib/lancamentos/tipos";
 import { ipDaRequisicao, rateLimitDesfazer, respostaLimiteExcedido } from "@/lib/rate-limit";
 
 /**
- * POST /api/lancamentos/:id/desfazer
+ * POST /api/lancamentos/:id/desfazer  (na tela: "Anular" e o "Desfazer" do comprovante)
  * Anula o lançamento (soft delete: a linha fica, com anulado_em preenchido).
- * 200 { lancamento, resumo } · 400 id inválido · 404 não existe ou já desfeito
+ * Idempotente: anular de novo devolve 200 com o mesmo lançamento, sem mudar nada.
+ * 200 { lancamento, resumo } · 400 id inválido · 404 não existe
  * 429 muitas requisições (30 / 10 min por IP) · 500 falha no banco
  */
 
@@ -22,17 +22,14 @@ export async function POST(request: Request, ctx: RouteContext<"/api/lancamentos
     return Response.json({ error: "Id de lançamento inválido." }, { status: 400 });
   }
 
-  const repo = repositorioSupabase;
+  const repo = repositorioDasPaginas();
   try {
-    const { efeitos } = await desfazerLancamento({ id }, { repo, hoje: hojeBR() });
-    if (!efeitos.anulado) throw new ErroFerramenta("não anulado");
-    const body: RespostaDesfazer = { lancamento: efeitos.anulado, resumo: await montarResumoCaixa(repo) };
+    const lancamento = await anularLancamento(repo, id);
+    if (!lancamento) return Response.json({ error: "Esta anotação não existe mais." }, { status: 404 });
+    const body: RespostaDesfazer = { lancamento, resumo: await montarResumoCaixa(repo) };
     return Response.json(body);
   } catch (e) {
-    if (e instanceof ErroFerramenta) {
-      return Response.json({ error: "Lançamento não encontrado ou já desfeito." }, { status: 404 });
-    }
     console.error(e);
-    return Response.json({ error: "Falha ao desfazer o lançamento." }, { status: 500 });
+    return Response.json({ error: "Falha ao anular. Tente de novo." }, { status: 500 });
   }
 }

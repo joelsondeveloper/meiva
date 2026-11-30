@@ -71,7 +71,7 @@ function paraIA(l: LancamentoSalvo) {
 }
 
 /** Regras que valem para criar e para corrigir. Devolve a mensagem do problema ou null. */
-function violacaoDeRegra(l: Lancamento, hoje: string): string | null {
+export function violacaoDeRegra(l: Lancamento, hoje: string): string | null {
   if (l.tipo !== TIPO_DA_NATUREZA[l.natureza]) {
     return `natureza "${l.natureza}" exige tipo "${TIPO_DA_NATUREZA[l.natureza]}".`;
   }
