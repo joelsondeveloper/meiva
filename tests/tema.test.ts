@@ -43,7 +43,7 @@ const TOKENS = [
   "heroi", "sobre-heroi", "heroi-suave",
   "entrada", "entrada-suave", "saida", "saida-suave",
   "fiado", "fiado-suave", "erro", "erro-suave",
-  "marca", "marca-cursor",
+  "marca", "marca-cursor", "veu",
 ];
 
 /** Texto principal: 7:1 (AAA), que o público mais velho agradece. */

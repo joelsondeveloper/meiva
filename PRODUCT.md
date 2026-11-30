@@ -24,7 +24,7 @@ O WhatsApp é um canal futuro para o mesmo agente, mas ainda não existe; o chat
 
 | Página | Endereço | A pessoa vem para… |
 | --- | --- | --- |
-| Conversa | `/` | registrar venda, gasto, fiado e recebimento |
+| Conversa | `/` | registrar venda, gasto, fiado e recebimento; ver, anular e corrigir o que foi anotado hoje |
 | Resumo | `/resumo` | ver quanto tem no caixa, o que entrou e o que saiu |
 | Fiados | `/fiados` | ver quem deve, quanto, e registrar um pagamento |
 
@@ -60,6 +60,7 @@ Alguém que nunca viu o app precisa achar em até 5 segundos:
 3. Nada acontece no caixa sem a pessoa ver e poder desfazer.
 4. Fiado não é dinheiro no caixa até ser pago.
 5. Também é peça de portfólio: precisa ser bonito e bem feito mesmo que o negócio não vá para a frente.
+6. **Convenção conhecida antes de invenção.** Onde o público já domina a interação, siga o padrão de mercado em comportamento e posição, sem copiar a identidade visual de ninguém: no chat, botão de microfone/enviar no mesmo lugar, separador de data ("Hoje"), tocar para ver ações; no extrato de banco, saldo grande, lista por dia, sinais + e −. Invente só onde a MEIva é própria: o comprovante, a conta em aberto (fiado), a paleta e o tom. Detalhes em [docs/design-system.md](docs/design-system.md#convenção-conhecida-antes-de-invenção).
 
 ## Acessibilidade e inclusão
 

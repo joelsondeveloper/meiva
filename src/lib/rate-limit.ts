@@ -113,6 +113,12 @@ export const tetoDiarioTranscrever = criarTetoDiario({ limite: 500 });
 /** POST /api/lancamentos/:id/desfazer: 30 a cada 10 minutos por IP. */
 export const rateLimitDesfazer = criarRateLimit({ limite: 30, janelaMs: 10 * 60 * 1000 });
 
+/** POST /api/lancamentos/:id/restaurar: 30 a cada 10 minutos por IP. */
+export const rateLimitRestaurar = criarRateLimit({ limite: 30, janelaMs: 10 * 60 * 1000 });
+
+/** POST /api/lancamentos/:id/corrigir: 30 a cada 10 minutos por IP. */
+export const rateLimitCorrigir = criarRateLimit({ limite: 30, janelaMs: 10 * 60 * 1000 });
+
 const json429 = (mensagem: string, tenteEmSegundos: number) =>
   Response.json(
     { error: mensagem },

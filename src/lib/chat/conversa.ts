@@ -14,8 +14,13 @@ export type Mensagem =
       /** Ids desfeitos pelo botão "Desfazer". */
       desfeitos: string[];
     }
-  /** Aviso de que o usuário desfez um lançamento pela tela. Vai no histórico para a IA saber. */
-  | { id: string; autor: "meiva"; tipo: "desfeito"; texto: string }
+  /**
+   * Nota de algo que a pessoa fez pela tela (anulou, restaurou, corrigiu).
+   * Não aparece na conversa (o extrato e o aviso já mostram); vai no
+   * histórico para a IA saber. "desfeito" é o nome antigo, mantido para
+   * conversas já guardadas.
+   */
+  | { id: string; autor: "meiva"; tipo: "desfeito" | "nota"; texto: string }
   | { id: string; autor: "meiva"; tipo: "erro"; texto: string };
 
 let contador = 0;
@@ -70,7 +75,7 @@ function ehMensagem(v: unknown): v is Mensagem {
   if (!ehObjeto(v) || !ehTexto(v.id)) return false;
   if (v.autor === "usuario") return ehTexto(v.texto);
   if (v.autor !== "meiva") return false;
-  if (v.tipo === "desfeito" || v.tipo === "erro") return ehTexto(v.texto);
+  if (v.tipo === "desfeito" || v.tipo === "nota" || v.tipo === "erro") return ehTexto(v.texto);
   return (
     v.tipo === "resposta" &&
     ehTexto(v.texto) &&
@@ -155,6 +160,9 @@ export const marcarDesfeito = (mensagemId: string, lancamentoId: string) =>
         : m,
     ),
   );
+
+/** Notas não aparecem na conversa: só vão no histórico para a IA. */
+export const ehNota = (m: Mensagem) => m.autor === "meiva" && (m.tipo === "desfeito" || m.tipo === "nota");
 
 /** "Nova conversa": limpa a tela e o storage (não apaga lançamentos). */
 export function limparConversa(): void {

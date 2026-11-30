@@ -9,6 +9,8 @@ Resumo para quem vai mexer na interface. As regras completas estão em [docs/des
 - **Cada tela:** título grande, uma frase, um botão principal. Estados de carregando, vazio e erro com texto humano.
 - **Assinatura: o comprovante.** Toda resposta que anota algo mostra a hora, as linhas, "Mudou no caixa" em reais e, no mais recente, "Caixa de hoje agora". O texto da MEIva não tem bolha; só a pessoa tem (não imitar mensageiro).
 - **Lançamentos:** ícone na cor da categoria (sem círculo) + o que foi + como ("Venda no Pix") + valor com sinal. O fiado não tem sinal: tem o selo "a receber" com contorno. Desfazer discreto, com 48px de altura.
+- **Extrato de hoje (Conversa):** separador "Hoje" e as linhas do dia (hora · como, valor com sinal e ícone), do mais antigo para o mais novo, com "Saldo do dia" no fim. Tocar na linha ou no "⋯" abre a folha de ações (Corrigir, Anular). Anulado fica riscado, em cinza, com a etiqueta "Anulado" e "Restaurar". Anular mostra "Lançamento anulado. Desfazer" por 8 s.
+- **Convenção antes de invenção:** o que o público já conhece (chat, extrato de banco) segue o padrão de mercado em comportamento e posição; a MEIva inventa só no comprovante, no fiado, na paleta e no tom.
 - **Raios:** bloco 24px, apoio 16px, controle 14px, selo 8px. Listas são linhas com divisória, não cartões.
 - **Movimento:** só em resposta a uma ação, até 250ms. Com `prefers-reduced-motion`, sai o que desloca ou escala; ficam fade e troca de cor.
 

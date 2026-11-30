@@ -20,13 +20,13 @@ export async function montarResumoCaixa(
   };
 }
 
-/** Lançamentos de uma data + resumo (GET /api/lancamentos). */
+/** Lançamentos de uma data (inclusive os anulados, que não contam) + resumo (GET /api/lancamentos). */
 export async function resumoDoDia(
   repo: RepositorioLancamentos,
   data: string = hojeBR(),
 ): Promise<RespostaListagem> {
   const [lancamentos, resumo] = await Promise.all([
-    repo.listar({ de: data, ate: data }),
+    repo.listar({ de: data, ate: data, incluirAnulados: true }),
     montarResumoCaixa(repo, data),
   ]);
   return { lancamentos, resumo };
