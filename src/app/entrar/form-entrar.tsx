@@ -12,7 +12,7 @@ const ESPERA_REENVIO_S = 60;
 
 const CAMPO =
   "block min-h-14 w-full rounded-controle border border-borda-forte bg-fundo px-4 py-2 text-lg text-texto placeholder:text-texto-suave";
-const BOTAO = "flex min-h-14 w-full items-center justify-center gap-2 rounded-controle px-4 text-lg font-bold transition-[background-color,scale] duration-150 active:scale-[0.98] aria-busy:cursor-wait";
+const BOTAO = "flex min-h-14 w-full items-center justify-center gap-2 rounded-controle px-4 text-lg font-bold max-[359px]:px-3 max-[359px]:text-base transition-[background-color,scale] duration-150 active:scale-[0.98] aria-busy:cursor-wait";
 const BOTAO_PRINCIPAL = `${BOTAO} bg-acento text-sobre-acento hover:bg-acento-forte`;
 const BOTAO_NEUTRO = `${BOTAO} border border-borda-forte bg-superficie text-texto hover:bg-fundo`;
 
@@ -208,7 +208,7 @@ export function FormEntrar({ comEmail }: { comEmail: boolean }) {
               <span>
                 Pedir outro código em{" "}
                 <span className="valor">
-                  0:{String(faltam).padStart(2, "0")}
+                  {Math.floor(faltam / 60)}:{String(faltam % 60).padStart(2, "0")}
                 </span>
               </span>
             ) : (
