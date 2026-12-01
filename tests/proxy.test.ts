@@ -27,7 +27,6 @@ const passou = (res: Response) => res.headers.get("x-middleware-next") === "1";
 beforeEach(() => {
   sessao.userId = null;
   sessao.chamadas = 0;
-  vi.stubEnv("APP_PASSWORD", "");
   vi.stubEnv("MEIVA_DADOS_DEMO", "");
 });
 
@@ -167,6 +166,14 @@ describe("arquivos públicos da marca", () => {
       expect(path.startsWith("/api")).toBe(false);
     }
   });
+});
+
+test("o HTTP Basic saiu: APP_PASSWORD não abre nem fecha nada", async () => {
+  vi.stubEnv("APP_PASSWORD", "segredo");
+  const basic = `Basic ${Buffer.from("u:segredo").toString("base64")}`;
+  const res = await proxy(new NextRequest("http://localhost/api/interpret", { headers: { authorization: basic } }));
+  expect(res.status).toBe(401);
+  expect(res.headers.get("www-authenticate")).toBeNull();
 });
 
 describe("modo demonstração", () => {
