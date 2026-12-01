@@ -1,54 +1,22 @@
 import { RepositorioMemoria } from "@/lib/agente/repositorio-memoria";
 import { hojeBR } from "@/lib/datas";
 import type { Lancamento } from "@/lib/interpreter/schema";
-import { repositorioSupabase } from "@/lib/lancamentos/repository";
-import type { RepositorioLancamentos } from "@/lib/lancamentos/tipos";
+import { type CenarioDemo, USUARIO_DEMO } from "./modo-demo";
 import { somarDias } from "./periodo";
 
-/**
- * Repositório usado pelas páginas Resumo e Fiados (server components) e pelas
- * rotas /api/lancamentos (listar, anular, restaurar, corrigir).
- *
- * Normalmente é o Supabase. Só em desenvolvimento, com MEIVA_DADOS_DEMO=1 (ou outro cenário),
- * usa um repositório em memória com dados fictícios: serve para tirar os
- * screenshots de docs/ sem expor dados reais. Em produção isso nunca liga.
- */
-export function repositorioDasPaginas(): RepositorioLancamentos {
-  const cenario = cenarioDemoAtivo();
-  if (cenario) {
-    demo ??= new RepositorioMemoria(dadosDemo(hojeBR(), cenario));
-    return demo;
-  }
-  return repositorioSupabase;
-}
-
-/**
- * Cenário de dados fictícios pedido em MEIVA_DADOS_DEMO, ou null.
- * Em produção (NODE_ENV=production ou VERCEL_ENV=production) a variável é
- * sempre ignorada, mesmo que alguém a configure por engano na Vercel.
- */
-export function cenarioDemoAtivo(
-  env: Record<string, string | undefined> = process.env,
-): CenarioDemo | null {
-  if (env.NODE_ENV === "production" || env.VERCEL_ENV === "production") return null;
-  const cenario = env.MEIVA_DADOS_DEMO;
-  return cenario && Object.hasOwn(CENARIOS_DEMO, cenario) ? (cenario as CenarioDemo) : null;
-}
+export { cenarioDemoAtivo } from "./modo-demo";
 
 let demo: RepositorioMemoria | undefined;
 
 /**
- * Cenários dos screenshots. "1" é a semana padrão; os outros trocam só o dia
- * de hoje, para mostrar estados do Resumo (MEIVA_DADOS_DEMO=so-pix etc.).
+ * Repositório em memória com a semana fictícia do modo demonstração
+ * (MEIVA_DADOS_DEMO, só em `next dev`; ver ./modo-demo.ts). Um só por
+ * processo: anular e corrigir nos screenshots continuam valendo até reiniciar.
  */
-const CENARIOS_DEMO = {
-  "1": "semana padrão (hoje: Pix, dinheiro e um fiado em aberto)",
-  varias: "hoje: Pix, dinheiro, cartão e uma venda sem forma informada",
-  "so-pix": "hoje: só vendas no Pix",
-  "sem-entradas": "hoje: só um gasto, nenhuma entrada",
-} as const;
-
-type CenarioDemo = keyof typeof CENARIOS_DEMO;
+export function repositorioDemo(cenario: CenarioDemo): RepositorioMemoria {
+  demo ??= new RepositorioMemoria(dadosDemo(hojeBR(), cenario), { userId: USUARIO_DEMO });
+  return demo;
+}
 
 /** Uma semana de uma doceria pequena, terminando em `hoje` (8 anotações hoje no cenário "1"). Nomes fictícios. */
 export function dadosDemo(

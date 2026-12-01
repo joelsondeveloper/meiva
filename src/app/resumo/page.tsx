@@ -7,7 +7,7 @@ import { LinhaLancamento, SeloAReceber } from "@/components/lancamento/linha";
 import { BotaoPrincipal, BotaoSecundario, Carregando, Pagina, Vazio } from "@/components/pagina";
 import { Valor } from "@/components/valor";
 import { inicioDoPeriodo, legendaDoPeriodo, lerPeriodo, PERIODOS, type Periodo } from "@/lib/dados/periodo";
-import { repositorioDasPaginas } from "@/lib/dados/repositorio";
+import { repositorioDaPagina } from "@/lib/auth/pagina";
 import { hojeBR } from "@/lib/datas";
 import { agruparEntradasPorForma, type EntradasPorForma } from "@/lib/lancamentos/formas";
 import { montarResumoCaixa } from "@/lib/lancamentos/resumo";
@@ -39,7 +39,7 @@ export default function PaginaResumo({ searchParams }: PageProps<"/resumo">) {
 async function ConteudoResumo({ searchParams }: Pick<PageProps<"/resumo">, "searchParams">) {
   await connection();
   const periodo = lerPeriodo((await searchParams).periodo);
-  const repo = repositorioDasPaginas();
+  const repo = await repositorioDaPagina();
   const hoje = hojeBR();
 
   const [caixa, doPeriodo, ultimos] = await Promise.all([

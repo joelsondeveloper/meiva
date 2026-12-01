@@ -1,13 +1,17 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { RepositorioMemoria } from "@/lib/agente/repositorio-memoria";
+import type { RepositorioMemoria } from "@/lib/agente/repositorio-memoria";
 
-// O Supabase é trocado pelo repositório em memória.
-const estado = vi.hoisted(() => ({ repo: null as unknown as RepositorioMemoria }));
-vi.mock("@/lib/lancamentos/repository", () => ({
-  get repositorioSupabase() {
-    return estado.repo;
-  },
+// Sessão e Supabase trocados por contas em memória (tests/helpers/sessao.ts).
+vi.mock("@/lib/auth/contexto", async (original) => ({
+  ...(await original<typeof import("@/lib/auth/contexto")>()),
+  contextoDaRequisicao: async () => (await import("./helpers/sessao")).contextoFalso(),
 }));
+const { reiniciarSessao, repoDe, sessaoFalsa, USUARIO_A, USUARIO_B } = await import("./helpers/sessao");
+const estado = {
+  get repo(): RepositorioMemoria {
+    return repoDe(USUARIO_A);
+  },
+};
 
 const { rateLimitDesfazer } = await import("@/lib/rate-limit");
 const { POST } = await import("@/app/api/lancamentos/[id]/desfazer/route");
@@ -21,7 +25,7 @@ let id: string;
 
 beforeEach(async () => {
   rateLimitDesfazer.limpar();
-  estado.repo = new RepositorioMemoria();
+  reiniciarSessao();
   [{ id }] = await estado.repo.inserir([
     {
       tipo: "entrada",
@@ -56,7 +60,7 @@ describe("POST /api/lancamentos/:id/desfazer", () => {
     expect((await post("nao-e-uuid")).status).toBe(400);
   });
 
-  test("429 em português depois de 30 em 10 minutos, por IP", async () => {
+  test("429 em português depois de 30 em 10 minutos, por pessoa (não por IP)", async () => {
     for (let i = 0; i < 30; i++) expect((await post("nao-e-uuid")).status).toBe(400);
 
     const bloqueada = await post(id);
@@ -65,6 +69,24 @@ describe("POST /api/lancamentos/:id/desfazer", () => {
     expect((await bloqueada.json()).error).toMatch(/^Muitas requisições em pouco tempo/);
     expect(estado.repo.todos()[0].anulado_em).toBeNull();
 
-    expect((await post(id, "5.6.7.8")).status).toBe(200);
+    // Mesmo IP, outra pessoa: não está barrada (e o lançamento de A, para ela, não existe).
+    sessaoFalsa.userId = USUARIO_B;
+    expect((await post(id)).status).toBe(404);
+    sessaoFalsa.userId = USUARIO_A;
+    expect((await post(id, "5.6.7.8")).status).toBe(429);
+  });
+
+  test("401 sem sessão, sem tocar em nada", async () => {
+    sessaoFalsa.userId = null;
+    const res = await post(id);
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: "Entre na sua conta para continuar." });
+    expect(estado.repo.todos()[0].anulado_em).toBeNull();
+  });
+
+  test("B não anula o lançamento de A (404) e o de A continua valendo", async () => {
+    sessaoFalsa.userId = USUARIO_B;
+    expect((await post(id)).status).toBe(404);
+    expect(estado.repo.todos()[0].anulado_em).toBeNull();
   });
 });

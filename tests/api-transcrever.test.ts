@@ -5,8 +5,15 @@ vi.mock("@/lib/transcricao/transcricao", async (importOriginal) => ({
   transcrever: vi.fn(),
 }));
 
+// Sessão e Supabase trocados por contas em memória (tests/helpers/sessao.ts).
+vi.mock("@/lib/auth/contexto", async (original) => ({
+  ...(await original<typeof import("@/lib/auth/contexto")>()),
+  contextoDaRequisicao: async () => (await import("./helpers/sessao")).contextoFalso(),
+}));
+const { reiniciarSessao, sessaoFalsa, USUARIO_B } = await import("./helpers/sessao");
+
 const { transcrever } = await import("@/lib/transcricao/transcricao");
-const { rateLimitTranscrever, tetoDiarioTranscrever } = await import("@/lib/rate-limit");
+const { rateLimitTranscrever } = await import("@/lib/rate-limit");
 const { POST, MAX_BYTES_AUDIO, NAO_ENTENDI, maxDuration } = await import("@/app/api/transcrever/route");
 
 const mTranscrever = vi.mocked(transcrever);
@@ -28,7 +35,7 @@ function post(arquivo: Blob | string | null, { ip = "1.2.3.4", headers = {} as R
 beforeEach(() => {
   vi.resetAllMocks();
   rateLimitTranscrever.limpar();
-  tetoDiarioTranscrever.limpar();
+  reiniciarSessao({ mensagens: 200, audios: 1000 });
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -111,22 +118,35 @@ describe("POST /api/transcrever", () => {
     expect(JSON.stringify(corpo)).not.toMatch(/sk-|upstream/);
   });
 
-  test("429 depois de 60 gravações em 10 min do mesmo IP; outro IP segue", async () => {
+  test("429 depois de 60 gravações em 10 min da mesma pessoa; outra pessoa segue", async () => {
     mTranscrever.mockResolvedValue("oi");
     for (let i = 0; i < 60; i++) expect((await post(audio())).status).toBe(200);
-    const barrado = await post(audio());
+    const barrado = await post(audio(), { ip: "5.6.7.8" });
     expect(barrado.status).toBe(429);
     expect(barrado.headers.get("retry-after")).toBeTruthy();
     expect((await barrado.json()).error).toMatch(/gravações/);
-    expect((await post(audio(), { ip: "5.6.7.8" })).status).toBe(200);
+    sessaoFalsa.userId = USUARIO_B;
+    expect((await post(audio())).status).toBe(200);
   });
 
-  test("429 no teto diário global, com mensagem de gravações", async () => {
+  test("cota do dia de áudios: 429 \"Você chegou ao limite de hoje. Volta amanhã.\"", async () => {
+    reiniciarSessao({ mensagens: 200, audios: 1 });
     mTranscrever.mockResolvedValue("oi");
-    for (let i = 0; i < 500; i++) tetoDiarioTranscrever.registrar();
+    // Áudio que nem vai para a transcrição (curto demais) não gasta a cota.
+    expect((await post(audio(10))).status).toBe(422);
+    expect((await post(audio())).status).toBe(200);
     const res = await post(audio());
     expect(res.status).toBe(429);
-    expect((await res.json()).error).toMatch(/limite de gravações de hoje/);
+    expect(await res.json()).toEqual({ error: "Você chegou ao limite de hoje. Volta amanhã." });
+    expect(mTranscrever).toHaveBeenCalledTimes(1);
+  });
+
+  test("401 sem sessão, sem mandar o áudio para a transcrição", async () => {
+    sessaoFalsa.userId = null;
+    const res = await post(audio());
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: "Entre na sua conta para continuar." });
+    expect(mTranscrever).not.toHaveBeenCalled();
   });
 
   test("tempo máximo da função cobre a transcrição", () => {

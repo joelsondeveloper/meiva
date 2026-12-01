@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { BotaoSair } from "@/components/auth/botao-sair";
 import { Marca } from "@/components/marca";
 
 /**
@@ -20,8 +21,9 @@ export function Pagina({
 }) {
   return (
     <main className="mx-auto w-full max-w-[75rem] px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[calc(var(--altura-abas)+2rem)] sm:px-6 lg:px-10 lg:pt-8 lg:pb-12">
-      <div className="flex min-h-12 items-center lg:hidden">
+      <div className="flex min-h-12 items-center justify-between gap-3 lg:hidden">
         <Marca />
+        <BotaoSair className="-mr-3" />
       </div>
       <header className="flex flex-col gap-4 pt-2 pb-5 sm:flex-row sm:items-end sm:justify-between lg:pt-0 lg:pb-6">
         <div>

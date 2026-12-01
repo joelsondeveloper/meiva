@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { IconeConversa, IconeFiados, IconeResumo } from "@/components/icones";
+import { BotaoSair } from "@/components/auth/botao-sair";
 import { Marca } from "@/components/marca";
+import { PAGINA_ENTRAR } from "@/lib/auth/rotas";
 
 /** As três páginas, na mesma ordem e com os mesmos nomes no celular e no computador. */
 const PAGINAS = [
@@ -19,10 +21,12 @@ const ativa = (pathname: string, href: string) =>
  * Celular: barra de abas fixa embaixo (ícone + rótulo sempre visíveis).
  * Computador (≥ 1024px): barra lateral com a marca no topo.
  * A aba atual muda de cor E de forma (pílula preenchida, texto em negrito)
- * e é anunciada com aria-current.
+ * e é anunciada com aria-current. "Sair" fica no pé da barra lateral (no
+ * celular, no topo do Resumo e dos Fiados). Na tela de entrar não aparece.
  */
 export function Navegacao() {
   const pathname = usePathname();
+  if (pathname === PAGINA_ENTRAR) return null;
 
   return (
     <>
@@ -55,6 +59,9 @@ export function Navegacao() {
             );
           })}
         </ul>
+        <div className="mt-auto border-t border-borda pt-4">
+          <BotaoSair className="w-full px-4 text-lg" />
+        </div>
       </nav>
 
       <nav

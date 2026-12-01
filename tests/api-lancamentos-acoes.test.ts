@@ -1,13 +1,17 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { RepositorioMemoria } from "@/lib/agente/repositorio-memoria";
+import type { RepositorioMemoria } from "@/lib/agente/repositorio-memoria";
 
-// O Supabase é trocado pelo repositório em memória.
-const estado = vi.hoisted(() => ({ repo: null as unknown as RepositorioMemoria }));
-vi.mock("@/lib/lancamentos/repository", () => ({
-  get repositorioSupabase() {
-    return estado.repo;
-  },
+// Sessão e Supabase trocados por contas em memória (tests/helpers/sessao.ts).
+vi.mock("@/lib/auth/contexto", async (original) => ({
+  ...(await original<typeof import("@/lib/auth/contexto")>()),
+  contextoDaRequisicao: async () => (await import("./helpers/sessao")).contextoFalso(),
 }));
+const { reiniciarSessao, repoDe, sessaoFalsa, USUARIO_A, USUARIO_B } = await import("./helpers/sessao");
+const estado = {
+  get repo(): RepositorioMemoria {
+    return repoDe(USUARIO_A);
+  },
+};
 vi.mock("@/lib/datas", async (original) => ({
   ...(await original<typeof import("@/lib/datas")>()),
   hojeBR: () => "2026-03-10",
@@ -37,7 +41,7 @@ beforeEach(async () => {
   rateLimitDesfazer.limpar();
   rateLimitRestaurar.limpar();
   rateLimitCorrigir.limpar();
-  estado.repo = new RepositorioMemoria();
+  reiniciarSessao();
   [{ id }] = await estado.repo.inserir([
     { tipo: "entrada", natureza: "venda", valor_centavos: 5000, descricao: "pudim", forma_pagamento: "pix", pessoa: null, data: "2026-03-10" },
   ]);
@@ -59,10 +63,12 @@ describe("POST /api/lancamentos/:id/restaurar", () => {
     expect((await postRestaurar("00000000-0000-4000-8000-999999999999")).status).toBe(404);
   });
 
-  test("429 depois de 30 em 10 minutos, por IP", async () => {
+  test("429 depois de 30 em 10 minutos, por pessoa", async () => {
     for (let i = 0; i < 30; i++) await postRestaurar("x");
     expect((await postRestaurar(id)).status).toBe(429);
-    expect((await postRestaurar(id, "5.6.7.8")).status).toBe(200);
+    expect((await postRestaurar(id, "5.6.7.8")).status).toBe(429);
+    sessaoFalsa.userId = USUARIO_B;
+    expect((await postRestaurar("x")).status).toBe(400);
   });
 });
 
@@ -100,10 +106,50 @@ describe("POST /api/lancamentos/:id/corrigir", () => {
     expect((await postCorrigir("00000000-0000-4000-8000-999999999999", valido)).status).toBe(404);
   });
 
-  test("429 depois de 30 em 10 minutos, por IP", async () => {
+  test("429 depois de 30 em 10 minutos, por pessoa", async () => {
     for (let i = 0; i < 30; i++) await postCorrigir("x", valido);
     expect((await postCorrigir(id, valido)).status).toBe(429);
-    expect((await postCorrigir(id, valido, "5.6.7.8")).status).toBe(200);
+    sessaoFalsa.userId = USUARIO_B;
+    expect((await postCorrigir("x", valido)).status).toBe(400);
+  });
+});
+
+describe("contas separadas", () => {
+  const valido = { valor_centavos: 6000, descricao: "pudim grande", forma_pagamento: "pix" };
+
+  test("sem sessão, toda rota de lançamentos responde 401 em JSON", async () => {
+    sessaoFalsa.userId = null;
+    for (const res of [
+      await postDesfazer(id),
+      await postRestaurar(id),
+      await postCorrigir(id, valido),
+      await listar.GET(new Request("http://localhost/api/lancamentos")),
+    ]) {
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual({ error: "Entre na sua conta para continuar." });
+    }
+  });
+
+  test("B não restaura nem corrige o lançamento de A: 404, e nada muda para A", async () => {
+    await postDesfazer(id);
+    sessaoFalsa.userId = USUARIO_B;
+    expect((await postRestaurar(id)).status).toBe(404);
+    expect((await postCorrigir(id, valido)).status).toBe(404);
+    expect((await postDesfazer(id)).status).toBe(404);
+    expect(repoDe(USUARIO_B).todos()).toEqual([]);
+    const deA = estado.repo.todos();
+    expect(deA).toHaveLength(1);
+    expect(deA[0]).toMatchObject({ id, valor_centavos: 5000, anulado_em: expect.any(String) });
+  });
+
+  test("a lista de hoje e o resumo de B não mostram nada de A", async () => {
+    await repoDe(USUARIO_B).inserir([
+      { tipo: "saida", natureza: "despesa", valor_centavos: 700, descricao: "sacola", forma_pagamento: "pix", pessoa: null, data: "2026-03-10" },
+    ]);
+    sessaoFalsa.userId = USUARIO_B;
+    const body = await (await listar.GET(new Request("http://localhost/api/lancamentos"))).json();
+    expect(body.lancamentos.map((l: { descricao: string }) => l.descricao)).toEqual(["sacola"]);
+    expect(body.resumo.dia.saldo).toBe(-700);
   });
 });
 

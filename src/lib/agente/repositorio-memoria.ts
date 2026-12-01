@@ -7,39 +7,76 @@ import type {
   Substituicao,
 } from "@/lib/lancamentos/tipos";
 
+/** Linha guardada com o dono, como no banco (user_id). */
+type Linha = LancamentoSalvo & { user_id: string };
+
 /**
- * Repositório em memória com o mesmo contrato do Supabase. Usado nos testes
- * e no scripts/comparar-modelos.ts (cada cenário começa com um repositório vazio).
+ * "Banco" em memória compartilhado por vários repositórios, um por pessoa.
+ * Serve para os testes provarem que a conta A não vê nem mexe na conta B.
+ */
+export class BancoMemoria {
+  linhas: Linha[] = [];
+  seq = 0;
+}
+
+/** Dono padrão quando ninguém diz (testes antigos, comparador de modelos). */
+export const USUARIO_PADRAO_MEMORIA = "00000000-0000-4000-8000-0000000000aa";
+
+const copia = ({ user_id: _dono, ...l }: Linha): LancamentoSalvo => {
+  void _dono;
+  return { ...l };
+};
+
+/**
+ * Repositório em memória com o mesmo contrato do Supabase. Usado nos testes,
+ * no modo demonstração e no scripts/comparar-modelos.ts.
+ *
+ * Cada instância enxerga só as linhas do seu `userId`, como o RLS faz no
+ * banco. Para simular duas contas, passe o mesmo `banco` com userIds diferentes.
  * `created_at` é um relógio fictício crescente, para a ordem ser determinística.
  */
 export class RepositorioMemoria implements RepositorioLancamentos {
-  private linhas: LancamentoSalvo[] = [];
-  private seq = 0;
+  readonly userId: string;
+  private readonly banco: BancoMemoria;
 
   /** `created_at` opcional nos iniciais: os dados de demonstração usam horas de verdade. */
-  constructor(iniciais: readonly (Lancamento & { created_at?: string })[] = []) {
+  constructor(
+    iniciais: readonly (Lancamento & { created_at?: string })[] = [],
+    opcoes: { banco?: BancoMemoria; userId?: string } = {},
+  ) {
+    this.banco = opcoes.banco ?? new BancoMemoria();
+    this.userId = opcoes.userId ?? USUARIO_PADRAO_MEMORIA;
     for (const { created_at, ...l } of iniciais) this.criar(l, created_at);
   }
 
-  /** Estado completo, incluindo anulados (para conferir o resultado de um cenário). */
+  private minhas(): Linha[] {
+    return this.banco.linhas.filter((l) => l.user_id === this.userId);
+  }
+
+  /** Estado completo desta conta, incluindo anulados (para conferir o resultado de um cenário). */
   todos(): LancamentoSalvo[] {
-    return this.linhas.map((l) => ({ ...l }));
+    return this.minhas().map(copia);
   }
 
   private criar(l: Lancamento, createdAt?: string): LancamentoSalvo {
-    this.seq++;
-    const salvo: LancamentoSalvo = {
+    const seq = ++this.banco.seq;
+    const salvo: Linha = {
       ...l,
-      id: `00000000-0000-4000-8000-${String(this.seq).padStart(12, "0")}`,
-      created_at: createdAt ?? new Date(Date.UTC(2026, 0, 1, 0, 0, this.seq)).toISOString(),
+      id: `00000000-0000-4000-8000-${String(seq).padStart(12, "0")}`,
+      created_at: createdAt ?? new Date(Date.UTC(2026, 0, 1, 0, 0, seq)).toISOString(),
       anulado_em: null,
+      user_id: this.userId,
     };
-    this.linhas.push(salvo);
-    return { ...salvo };
+    this.banco.linhas.push(salvo);
+    return copia(salvo);
   }
 
-  private ativos(): LancamentoSalvo[] {
-    return this.linhas.filter((l) => !l.anulado_em);
+  private ativos(): Linha[] {
+    return this.minhas().filter((l) => !l.anulado_em);
+  }
+
+  private achar(id: string): Linha | undefined {
+    return this.minhas().find((x) => x.id === id);
   }
 
   async inserir(lancamentos: readonly Lancamento[]) {
@@ -47,42 +84,42 @@ export class RepositorioMemoria implements RepositorioLancamentos {
   }
 
   async listar(filtro: FiltroLancamentos = {}) {
-    return (filtro.incluirAnulados ? this.linhas : this.ativos())
+    return (filtro.incluirAnulados ? this.minhas() : this.ativos())
       .filter((l) => (!filtro.de || l.data >= filtro.de) && (!filtro.ate || l.data <= filtro.ate))
       .sort((a, b) => a.data.localeCompare(b.data) || a.created_at.localeCompare(b.created_at))
-      .map((l) => ({ ...l }));
+      .map(copia);
   }
 
   async listarFiados() {
     return this.ativos()
       .filter((l) => l.forma_pagamento === "fiado" || l.natureza === "recebimento_fiado")
-      .map((l) => ({ ...l }));
+      .map(copia);
   }
 
   async ultimos(n: number) {
     return this.ativos()
       .sort((a, b) => b.created_at.localeCompare(a.created_at))
       .slice(0, n)
-      .map((l) => ({ ...l }));
+      .map(copia);
   }
 
   async buscarPorId(id: string) {
-    const l = this.linhas.find((x) => x.id === id);
-    return l ? { ...l } : null;
+    const l = this.achar(id);
+    return l ? copia(l) : null;
   }
 
   async anular(id: string) {
-    const l = this.linhas.find((x) => x.id === id && !x.anulado_em);
-    if (!l) return null;
-    l.anulado_em = new Date(Date.UTC(2026, 0, 1, 1, 0, ++this.seq)).toISOString();
-    return { ...l };
+    const l = this.achar(id);
+    if (!l || l.anulado_em) return null;
+    l.anulado_em = new Date(Date.UTC(2026, 0, 1, 1, 0, ++this.banco.seq)).toISOString();
+    return copia(l);
   }
 
   async restaurar(id: string) {
-    const l = this.linhas.find((x) => x.id === id && x.anulado_em);
-    if (!l) return null;
+    const l = this.achar(id);
+    if (!l || !l.anulado_em) return null;
     l.anulado_em = null;
-    return { ...l };
+    return copia(l);
   }
 
   async substituir(id: string, novo: Lancamento): Promise<Substituicao | null> {
@@ -92,9 +129,9 @@ export class RepositorioMemoria implements RepositorioLancamentos {
   }
 
   async atualizar(id: string, campos: CamposCorrecao) {
-    const l = this.linhas.find((x) => x.id === id && !x.anulado_em);
-    if (!l) return null;
+    const l = this.achar(id);
+    if (!l || l.anulado_em) return null;
     Object.assign(l, campos);
-    return { ...l };
+    return copia(l);
   }
 }

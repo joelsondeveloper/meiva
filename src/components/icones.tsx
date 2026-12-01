@@ -235,3 +235,20 @@ export const IconeFechar = (p: P) => (
     <path d="M18 6 6 18" />
   </Icone>
 );
+
+/** Sair: porta com seta para fora. */
+export const IconeSair = (p: P) => (
+  <Icone {...p}>
+    <path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4" />
+    <path d="M9 16l-4-4 4-4" />
+    <path d="M5 12h10" />
+  </Icone>
+);
+
+/** E-mail: envelope (tela de entrar). */
+export const IconeEmail = (p: P) => (
+  <Icone {...p}>
+    <rect x="3" y="5" width="18" height="14" rx="2" />
+    <path d="m3.5 6.5 8.5 6.5 8.5-6.5" />
+  </Icone>
+);

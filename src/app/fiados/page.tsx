@@ -9,7 +9,7 @@ import { BotaoPrincipal, BotaoSecundario, Carregando, Pagina, Vazio } from "@/co
 import { Valor } from "@/components/valor";
 import { dataPorExtenso } from "@/lib/dados/periodo";
 import { hojeBR } from "@/lib/datas";
-import { repositorioDasPaginas } from "@/lib/dados/repositorio";
+import { repositorioDaPagina } from "@/lib/auth/pagina";
 import { normalizarPessoa } from "@/lib/lancamentos/pessoa";
 import { calcularAReceber, type DevedorResumo } from "@/lib/lancamentos/saldo";
 import type { LancamentoSalvo } from "@/lib/lancamentos/tipos";
@@ -39,7 +39,7 @@ async function ConteudoFiados({ searchParams }: Pick<PageProps<"/fiados">, "sear
   const param = (await searchParams).pessoa;
   const escolhida = typeof param === "string" ? param : null;
 
-  const fiados = await repositorioDasPaginas().listarFiados();
+  const fiados = await (await repositorioDaPagina()).listarFiados();
   const { total, porPessoa } = calcularAReceber(fiados);
 
   if (porPessoa.length === 0) {

@@ -10,13 +10,13 @@ import {
 } from "@/lib/fiados/cobranca";
 
 /** Chave Pix fica SÓ no aparelho (localStorage). Nunca vai para o servidor. */
-const CHAVE_STORAGE = "meiva:chave-pix";
+export const CHAVE_STORAGE_PIX = "meiva:chave-pix";
 /** A maior chave Pix possível é um e-mail de 77 caracteres. */
 const MAX_CHAVE_PIX = 77;
 
 function lerChavePix(): string {
   try {
-    return window.localStorage.getItem(CHAVE_STORAGE) ?? "";
+    return window.localStorage.getItem(CHAVE_STORAGE_PIX) ?? "";
   } catch {
     return ""; // modo privado ou armazenamento bloqueado: segue sem chave
   }
@@ -24,8 +24,8 @@ function lerChavePix(): string {
 
 function salvarChavePix(chave: string) {
   try {
-    if (chave.trim()) window.localStorage.setItem(CHAVE_STORAGE, chave.trim());
-    else window.localStorage.removeItem(CHAVE_STORAGE);
+    if (chave.trim()) window.localStorage.setItem(CHAVE_STORAGE_PIX, chave.trim());
+    else window.localStorage.removeItem(CHAVE_STORAGE_PIX);
   } catch {
     // Sem armazenamento: a chave vale só enquanto a folha estiver aberta.
   }

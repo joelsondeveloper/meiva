@@ -1,22 +1,22 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { urlSupabase } from "./env";
 
 /**
- * Cliente Supabase para o SERVIDOR (route handlers, server actions).
+ * Cliente Supabase com a chave service_role, que IGNORA o RLS.
  *
- * Usa a service role key, que IGNORA o RLS. Nunca importe este arquivo em
- * componente "use client" e nunca exponha a chave com prefixo NEXT_PUBLIC_.
+ * Só para o que NÃO pertence a uma pessoa: conferir a lista de convidados e
+ * contar a cota diária (uso_diario). Os lançamentos NUNCA passam por aqui:
+ * eles usam o cliente com o login da pessoa (./server.ts), para o RLS valer.
+ *
+ * Nunca importe em componente "use client" e nunca exponha a chave com
+ * prefixo NEXT_PUBLIC_.
  */
-
-export function getSupabaseServerClient(): SupabaseClient {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+export function getSupabaseAdminClient(): SupabaseClient {
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !serviceRoleKey) {
-    throw new Error(
-      "NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY não definidas (veja .env.example).",
-    );
+  if (!serviceRoleKey) {
+    throw new Error("SUPABASE_SERVICE_ROLE_KEY não definida (veja .env.example).");
   }
-
-  return createClient(url, serviceRoleKey, {
+  return createClient(urlSupabase(), serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 }
