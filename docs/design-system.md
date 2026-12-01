@@ -6,7 +6,7 @@ Fonte da verdade das cores: `src/app/globals.css`. Este documento explica o porq
 
 - **Adjetivos:** parceira, clara, confiável.
 - **Equilíbrio:** fácil o bastante para uma pessoa idosa ou iniciante usar sem pedir ajuda, com um toque moderno que não afaste os mais jovens. Simples não é infantil; moderno não é cheio de efeito.
-- **Logo (aprovado em 27/11/2026):** o nome "MEIva" com "MEI" negrito e "va" normal, e o **I desenhado como cursor de texto** (serifas retas e curtas) em âmbar. Ícone: o M claro com o traço âmbar do cursor sublinhado, sobre petróleo. As letras são desenhos, não texto digitado. Frase da marca: "O caixa do seu negócio numa conversa." Regras, arquivos, respiro e tamanho mínimo: [docs/marca/guia.md](marca/guia.md). No app: `<Marca>` (`src/components/marca.tsx`, cores `--cor-marca` e `--cor-marca-cursor`) na lateral (24px de altura) e no topo do celular (20px); favicon, ícone e apple-icon em `src/app/`, manifesto em `src/app/manifest.ts`, ícones 192/512 e `og-image.png` em `public/`. O proxy libera só esses arquivos sem senha (`ARQUIVOS_PUBLICOS` em `src/proxy.ts`).
+- **Logo (aprovado em 27/11/2026):** o nome "MEIva" com "MEI" negrito e "va" normal, e o **I desenhado como cursor de texto** (serifas retas e curtas) em âmbar. Ícone: o M claro com o traço âmbar do cursor sublinhado, sobre petróleo. As letras são desenhos, não texto digitado. Frase da marca: "O caixa do seu negócio numa conversa." Regras, arquivos, respiro e tamanho mínimo: [docs/marca/guia.md](marca/guia.md). No app: `<Marca>` (`src/components/marca.tsx`, cores `--cor-marca` e `--cor-marca-cursor`) na lateral (24px de altura) e no topo do celular (20px); favicon, ícone e apple-icon em `src/app/`, manifesto em `src/app/manifest.ts`, ícones 192/512 e `og-image.png` em `public/`. O proxy libera só esses arquivos sem login (`ARQUIVOS_PUBLICOS` em `src/proxy.ts`).
 
 ## Convenção conhecida antes de invenção
 
@@ -122,6 +122,15 @@ Pisos que continuam valendo: corpo e campos ≥ 16px, entrelinha do corpo ≥ 1.
 - **Anulado:** fica na lista, riscado e em cinza, com a etiqueta "Anulado" (selo de contorno) e o botão **Restaurar**. Não conta no saldo, no "dinheiro no caixa" nem nos fiados.
 - **Corrigir:** formulário com valor (com "R$" na frente, teclado numérico, aceita "49,90", "49.90" e "1.234,56"), "O que foi" e a forma de pagamento em botões (nada de menu suspenso), já preenchidos. Para venda fiado e pagamento de fiado, aparece a pessoa. Salvar anula o antigo e cria o novo (o antigo continua na lista, riscado); o aviso "Lançamento corrigido." tem **Desfazer**.
 - **Palavra "lançamento":** a regra de Textos evita "lançamento" na tela, mas os avisos "Lançamento anulado/corrigido/restaurado" usam a palavra por pedido do dono do produto (29/11/2026). No resto (títulos, erros) a tela diz "anotação".
+
+## Entrar e sair
+
+- **Tela `/entrar`:** uma coluna estreita no meio (até 448px), a marca em cima (32px de altura), a frase da marca e um bloco de superfície com o formulário. Sem barra de abas.
+- **No beta (só Google):** título "Entrar", uma frase, e "Continuar com Google" como **botão principal da tela** (âmbar, 56px), com um "G" em traço na cor do texto (sem as cores da marca Google). Embaixo, "A MEIva está em teste fechado: só entra quem recebeu convite."
+- **Com o código por e-mail ligado (`MEIVA_LOGIN_EMAIL`):** primeiro passo com "Seu e-mail" (`type=email`, `inputmode=email`, `autocomplete=email`) e "Receber código" em âmbar; "ou" entre dois traços; "Continuar com Google" com contorno, neutro. Segundo passo: "Digite o código", o e-mail em negrito, um campo só para os 6 números (`inputmode=numeric`, `autocomplete="one-time-code"`, aceita colar com espaço ou texto junto, entra sozinho ao completar 6), "Entrar" em âmbar, "Pedir outro código" com espera de 60 s visível ("Pedir outro código em 0:42") e "Trocar o e-mail".
+- **Mensagens:** "Enviamos um código de 6 dígitos para seu e-mail." · "Código errado ou vencido. Peça um novo." · "Este e-mail ainda não foi liberado para o teste." (igual para qualquer e-mail fora da lista) · "Muitas tentativas seguidas. Espere um minuto e tente de novo." Erros em caixa com borda de erro e `role="alert"`; ao trocar de passo, o foco vai para o campo do código ou para o título.
+- **Sair:** no pé da barra lateral (computador) e no topo do Resumo e dos Fiados, ao lado da marca (celular), com ícone de porta e a palavra "Sair", 48px. Na Conversa do celular não cabe sem apertar o saldo em 320px. Sair limpa a conversa da aba e a chave Pix do aparelho.
+- Screenshots em `docs/screenshots/login/`.
 
 ## Movimento
 

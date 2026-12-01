@@ -1,20 +1,24 @@
 import { z } from "zod";
-import { repositorioDasPaginas } from "@/lib/dados/repositorio";
+import { contextoDaRequisicao, respostaNaoAutorizado } from "@/lib/auth/contexto";
 import { anularLancamento } from "@/lib/lancamentos/acoes";
 import { montarResumoCaixa } from "@/lib/lancamentos/resumo";
 import type { RespostaDesfazer } from "@/lib/lancamentos/tipos";
-import { ipDaRequisicao, rateLimitDesfazer, respostaLimiteExcedido } from "@/lib/rate-limit";
+import { rateLimitDesfazer, respostaLimiteExcedido } from "@/lib/rate-limit";
 
 /**
  * POST /api/lancamentos/:id/desfazer  (na tela: "Anular" e o "Desfazer" do comprovante)
  * Anula o lançamento (soft delete: a linha fica, com anulado_em preenchido).
  * Idempotente: anular de novo devolve 200 com o mesmo lançamento, sem mudar nada.
+ * 401 sem sessão
  * 200 { lancamento, resumo } · 400 id inválido · 404 não existe
- * 429 muitas requisições (30 / 10 min por IP) · 500 falha no banco
+ * 429 muitas requisições (30 / 10 min por pessoa) · 500 falha no banco
  */
 
 export async function POST(request: Request, ctx: RouteContext<"/api/lancamentos/[id]/desfazer">) {
-  const limite = rateLimitDesfazer.verificar(ipDaRequisicao(request));
+  const sessao = await contextoDaRequisicao();
+  if (!sessao) return respostaNaoAutorizado();
+
+  const limite = rateLimitDesfazer.verificar(sessao.userId);
   if (!limite.ok) return respostaLimiteExcedido(limite.tenteEmSegundos);
 
   const { id } = await ctx.params;
@@ -22,7 +26,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/lancamentos
     return Response.json({ error: "Id de lançamento inválido." }, { status: 400 });
   }
 
-  const repo = repositorioDasPaginas();
+  // Repositório da conta logada: id de outra conta é "não existe" (404).
+  const repo = sessao.repo;
   try {
     const lancamento = await anularLancamento(repo, id);
     if (!lancamento) return Response.json({ error: "Esta anotação não existe mais." }, { status: 404 });

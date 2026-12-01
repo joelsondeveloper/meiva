@@ -1,7 +1,6 @@
 import type OpenAI from "openai";
 import { hojeBR } from "@/lib/datas";
 import { SYSTEM_PROMPT_AGENTE } from "./prompt";
-import { repositorioSupabase } from "@/lib/lancamentos/repository";
 import type { LancamentoSalvo, MensagemChat, RepositorioLancamentos } from "@/lib/lancamentos/tipos";
 import { getOpenRouterClient, getOpenRouterModel } from "@/lib/llm/openrouter";
 import { DEFINICOES_FERRAMENTAS, executarFerramenta } from "./ferramentas";
@@ -30,8 +29,11 @@ export type EntradaAgente = {
   dataReferencia?: string;
   /** Sobrescreve OPENROUTER_MODEL. */
   model?: string;
-  /** Padrão: Supabase. Testes e o comparador injetam o repositório em memória. */
-  repositorio?: RepositorioLancamentos;
+  /**
+   * Lançamentos da conta logada (a rota passa o da sessão; testes e o
+   * comparador passam o em memória). Obrigatório: o agente nunca escolhe conta.
+   */
+  repositorio: RepositorioLancamentos;
   /** Padrão: cliente OpenRouter. Testes injetam um falso. */
   client?: Pick<OpenAI, "chat">;
 };
@@ -94,7 +96,7 @@ async function loop(
   const client = entrada.client ?? getOpenRouterClient();
   const model = entrada.model ?? getOpenRouterModel();
   const hoje = entrada.dataReferencia ?? hojeBR();
-  const ctx = { repo: entrada.repositorio ?? repositorioSupabase, hoje };
+  const ctx = { repo: entrada.repositorio, hoje };
 
   const mensagens: Mensagem[] = [
     { role: "system", content: SYSTEM_PROMPT_AGENTE },

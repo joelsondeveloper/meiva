@@ -8,9 +8,16 @@ vi.mock("@/lib/agente/agente", async (importOriginal) => ({
 }));
 vi.mock("@/lib/lancamentos/resumo", () => ({ montarResumoCaixa: vi.fn() }));
 
+// Sessão e Supabase trocados por contas em memória (tests/helpers/sessao.ts).
+vi.mock("@/lib/auth/contexto", async (original) => ({
+  ...(await original<typeof import("@/lib/auth/contexto")>()),
+  contextoDaRequisicao: async () => (await import("./helpers/sessao")).contextoFalso(),
+}));
+const { reiniciarSessao, repoDe, sessaoFalsa, USUARIO_A, USUARIO_B } = await import("./helpers/sessao");
+
 const { agente, ErroAgente } = await import("@/lib/agente/agente");
 const { montarResumoCaixa } = await import("@/lib/lancamentos/resumo");
-const { rateLimitInterpret, tetoDiarioInterpret } = await import("@/lib/rate-limit");
+const { rateLimitInterpret } = await import("@/lib/rate-limit");
 const { POST, maxDuration } = await import("@/app/api/interpret/route");
 
 const mAgente = vi.mocked(agente);
@@ -44,7 +51,7 @@ const user = (content: string) => ({ role: "user" as const, content });
 beforeEach(() => {
   vi.resetAllMocks();
   rateLimitInterpret.limpar();
-  tetoDiarioInterpret.limpar();
+  reiniciarSessao({ mensagens: 1000, audios: 30 });
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -57,7 +64,10 @@ describe("POST /api/interpret", () => {
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ resposta: "Registrei.", resumo, lancamentosCriados: [salvo] });
-    expect(mAgente).toHaveBeenCalledWith({ mensagens: [user("vendi 3 blusas a 50 no pix")] });
+    expect(mAgente).toHaveBeenCalledWith({
+      mensagens: [user("vendi 3 blusas a 50 no pix")],
+      repositorio: expect.objectContaining({ userId: USUARIO_A }),
+    });
   });
 
   test("manda só as últimas 10 mensagens", async () => {
@@ -122,32 +132,64 @@ describe("POST /api/interpret", () => {
     expect(res.status).toBe(500);
   });
 
-  test("429 em português depois de 60 requisições em 10 minutos, por IP", async () => {
+  test("429 em português depois de 60 mensagens em 10 minutos, por pessoa (não por IP)", async () => {
     mAgente.mockResolvedValue({ resposta: "ok", lancamentosCriados: [], chamadas: [] });
     mResumo.mockResolvedValue(resumo);
     for (let i = 0; i < 60; i++) expect((await post({ mensagens: [user("oi")] })).status).toBe(200);
 
-    const bloqueada = await post({ mensagens: [user("oi")] });
+    const bloqueada = await post({ mensagens: [user("oi")] }, "5.6.7.8");
     expect(bloqueada.status).toBe(429);
     expect(bloqueada.headers.get("retry-after")).toMatch(/^\d+$/);
     expect((await bloqueada.json()).error).toMatch(/Muitas mensagens/);
 
-    expect((await post({ mensagens: [user("oi")] }, "5.6.7.8")).status).toBe(200);
+    sessaoFalsa.userId = USUARIO_B;
+    expect((await post({ mensagens: [user("oi")] })).status).toBe(200);
   });
 
-  test("429 em português no teto global de 500 por dia, mesmo trocando de IP", async () => {
+  test("cota do dia: 429 \"Você chegou ao limite de hoje. Volta amanhã.\", só para quem estourou", async () => {
+    reiniciarSessao({ mensagens: 2, audios: 30 });
     mAgente.mockResolvedValue({ resposta: "ok", lancamentosCriados: [], chamadas: [] });
     mResumo.mockResolvedValue(resumo);
-    for (let i = 0; i < 499; i++) tetoDiarioInterpret.registrar();
+    expect((await post({ mensagens: [user("oi")] })).status).toBe(200);
+    expect((await post({ mensagens: [user("oi")] })).status).toBe(200);
 
-    expect((await post({ mensagens: [user("oi")] }, "10.0.0.1")).status).toBe(200);
-    const bloqueada = await post({ mensagens: [user("oi")] }, "10.0.0.2");
+    const bloqueada = await post({ mensagens: [user("oi")] });
     expect(bloqueada.status).toBe(429);
-    expect((await bloqueada.json()).error).toMatch(/limite de mensagens de hoje.*meia-noite/);
+    expect(await bloqueada.json()).toEqual({ error: "Você chegou ao limite de hoje. Volta amanhã." });
     expect(Number(bloqueada.headers.get("retry-after"))).toBeGreaterThan(0);
-    expect(mAgente).toHaveBeenCalledTimes(1);
+    expect(mAgente).toHaveBeenCalledTimes(2);
 
-    // Barrado pelo teto não gasta a cota do IP.
-    expect(rateLimitInterpret.consultar("10.0.0.2")).toEqual({ ok: true, tenteEmSegundos: 0 });
+    sessaoFalsa.userId = USUARIO_B;
+    expect((await post({ mensagens: [user("oi")] })).status).toBe(200);
+  });
+
+  test("mensagem inválida não gasta a cota do dia", async () => {
+    reiniciarSessao({ mensagens: 1, audios: 30 });
+    mAgente.mockResolvedValue({ resposta: "ok", lancamentosCriados: [], chamadas: [] });
+    mResumo.mockResolvedValue(resumo);
+    expect((await post({ mensagens: [] })).status).toBe(400);
+    expect((await post({ mensagens: [user("oi")] })).status).toBe(200);
+  });
+
+  test("401 sem sessão, sem chamar a IA", async () => {
+    sessaoFalsa.userId = null;
+    const res = await post({ mensagens: [user("vendi 1 blusa a 50")] });
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: "Entre na sua conta para continuar." });
+    expect(mAgente).not.toHaveBeenCalled();
+  });
+
+  test("o agente recebe o repositório da conta logada (B não grava no caixa de A)", async () => {
+    mAgente.mockImplementation(async ({ repositorio }) => {
+      const [criado] = await repositorio.inserir([
+        { tipo: "entrada", natureza: "venda", valor_centavos: 900, descricao: "meia", forma_pagamento: "pix", pessoa: null, data: "2026-11-23" },
+      ]);
+      return { resposta: "ok", lancamentosCriados: [criado], chamadas: [] };
+    });
+    mResumo.mockResolvedValue(resumo);
+    sessaoFalsa.userId = USUARIO_B;
+    expect((await post({ mensagens: [user("vendi uma meia a 9")] })).status).toBe(200);
+    expect(repoDe(USUARIO_B).todos()).toHaveLength(1);
+    expect(repoDe(USUARIO_A).todos()).toHaveLength(0);
   });
 });

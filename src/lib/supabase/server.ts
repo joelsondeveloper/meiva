@@ -1,22 +1,41 @@
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createServerClient } from "@supabase/ssr";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { cookies } from "next/headers";
+import { chavePublicaSupabase, urlSupabase } from "./env";
 
 /**
- * Cliente Supabase para o SERVIDOR (route handlers, server actions).
+ * Cliente Supabase com o LOGIN DA PESSOA (cookies da sessão), para páginas,
+ * route handlers e server actions. Usa a chave pública: o banco enxerga o
+ * papel "authenticated" e o auth.uid() da pessoa, e o RLS vale de verdade.
  *
- * Usa a service role key, que IGNORA o RLS. Nunca importe este arquivo em
- * componente "use client" e nunca exponha a chave com prefixo NEXT_PUBLIC_.
+ * Crie um por requisição (nunca guarde em variável de módulo).
+ *
+ * Em Server Components o Next não deixa gravar cookie: aí o setAll falha em
+ * silêncio, o que é seguro porque o proxy (src/proxy.ts) já renovou a sessão
+ * antes da página renderizar.
  */
-
-export function getSupabaseServerClient(): SupabaseClient {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !serviceRoleKey) {
-    throw new Error(
-      "NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY não definidas (veja .env.example).",
-    );
-  }
-
-  return createClient(url, serviceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
+export async function criarClienteSupabase(): Promise<SupabaseClient> {
+  const loja = await cookies();
+  return createServerClient(urlSupabase(), chavePublicaSupabase(), {
+    cookies: {
+      getAll: () => loja.getAll(),
+      setAll(lista) {
+        try {
+          for (const { name, value, options } of lista) loja.set(name, value, options);
+        } catch {
+          // Server Component: só leitura. O proxy cuida da renovação.
+        }
+      },
+    },
   });
+}
+
+/**
+ * Id da pessoa logada (o "sub" do JWT), ou null. getClaims() confere a
+ * assinatura do token; getSession() sozinho não é confiável no servidor.
+ */
+export async function idDoUsuario(supabase: SupabaseClient): Promise<string | null> {
+  const { data, error } = await supabase.auth.getClaims();
+  if (error || !data?.claims?.sub) return null;
+  return data.claims.sub;
 }

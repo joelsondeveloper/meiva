@@ -11,7 +11,7 @@ import { hojeBR } from "@/lib/datas";
 export type Verificacao = { ok: boolean; tenteEmSegundos: number };
 
 /**
- * Limite por chave (IP), janela deslizante.
+ * Limite por chave (user_id, ou IP na tela de entrar), janela deslizante.
  * `consultar` não gasta cota; `registrar` gasta; `verificar` faz os dois
  * (só registra se estiver liberado).
  */
@@ -61,63 +61,38 @@ export function segundosAteMeiaNoiteBR(agora: number = Date.now()): number {
   return Math.max(1, Math.ceil((meiaNoite - agora) / 1000));
 }
 
-/** Teto global por dia (todas as pessoas juntas), zerando à meia-noite de Brasília. */
-export function criarTetoDiario({ limite }: { limite: number }) {
-  let dia = "";
-  let usados = 0;
-
-  const atualizar = (agora: number) => {
-    const hoje = hojeBR(new Date(agora));
-    if (hoje !== dia) {
-      dia = hoje;
-      usados = 0;
-    }
-  };
-
-  const consultar = (agora: number = Date.now()): Verificacao => {
-    atualizar(agora);
-    return usados >= limite
-      ? { ok: false, tenteEmSegundos: segundosAteMeiaNoiteBR(agora) }
-      : { ok: true, tenteEmSegundos: 0 };
-  };
-
-  return {
-    consultar,
-    registrar(agora: number = Date.now()) {
-      atualizar(agora);
-      usados++;
-    },
-    limpar() {
-      dia = "";
-      usados = 0;
-    },
-  };
-}
-
 /** IP do cliente atrás de proxy (Vercel preenche x-forwarded-for). */
 export function ipDaRequisicao(request: Request): string {
   const encaminhado = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
   return encaminhado || request.headers.get("x-real-ip")?.trim() || "desconhecido";
 }
 
-/** POST /api/interpret: 60 mensagens a cada 10 minutos por IP... */
+/*
+ * Limites curtos (rajada), por PESSOA (user_id), não por IP: várias pessoas
+ * podem dividir o mesmo IP (Wi-Fi da feira, operadora), e uma pessoa troca de
+ * IP o tempo todo no celular. O limite do dia fica em cotas.ts (no banco).
+ */
+
+/** POST /api/interpret: 60 mensagens a cada 10 minutos por pessoa. */
 export const rateLimitInterpret = criarRateLimit({ limite: 60, janelaMs: 10 * 60 * 1000 });
-/** ...e no máximo 500 por dia no total (protege o gasto com o modelo). */
-export const tetoDiarioInterpret = criarTetoDiario({ limite: 500 });
 
-/** POST /api/transcrever: 60 áudios a cada 10 minutos por IP... */
+/** POST /api/transcrever: 60 áudios a cada 10 minutos por pessoa. */
 export const rateLimitTranscrever = criarRateLimit({ limite: 60, janelaMs: 10 * 60 * 1000 });
-/** ...e no máximo 500 por dia no total (cada áudio tem até 60 s). */
-export const tetoDiarioTranscrever = criarTetoDiario({ limite: 500 });
 
-/** POST /api/lancamentos/:id/desfazer: 30 a cada 10 minutos por IP. */
+/** POST /api/lancamentos/:id/desfazer: 30 a cada 10 minutos por pessoa. */
 export const rateLimitDesfazer = criarRateLimit({ limite: 30, janelaMs: 10 * 60 * 1000 });
 
-/** POST /api/lancamentos/:id/restaurar: 30 a cada 10 minutos por IP. */
+/** POST /api/lancamentos/:id/restaurar: 30 a cada 10 minutos por pessoa. */
 export const rateLimitRestaurar = criarRateLimit({ limite: 30, janelaMs: 10 * 60 * 1000 });
 
-/** POST /api/lancamentos/:id/corrigir: 30 a cada 10 minutos por IP. */
+/** POST /api/lancamentos/:id/corrigir: 30 a cada 10 minutos por pessoa. */
 export const rateLimitCorrigir = criarRateLimit({ limite: 30, janelaMs: 10 * 60 * 1000 });
+
+/**
+ * Pedir código na tela /entrar: 8 pedidos a cada 10 minutos por IP (ainda não
+ * há pessoa logada). Freia quem tenta descobrir quais e-mails estão na lista.
+ */
+export const rateLimitCodigo = criarRateLimit({ limite: 8, janelaMs: 10 * 60 * 1000 });
 
 const json429 = (mensagem: string, tenteEmSegundos: number) =>
   Response.json(
@@ -125,19 +100,11 @@ const json429 = (mensagem: string, tenteEmSegundos: number) =>
     { status: 429, headers: { "retry-after": String(tenteEmSegundos) } },
   );
 
-/** 429 do limite por IP, em português, com Retry-After. */
+/** 429 do limite curto, em português, com Retry-After. */
 export function respostaLimiteExcedido(tenteEmSegundos: number, oQue = "requisições"): Response {
   const minutos = Math.max(1, Math.ceil(tenteEmSegundos / 60));
   return json429(
     `Muitas ${oQue} em pouco tempo. Espere ${minutos} minuto${minutos > 1 ? "s" : ""} e tente de novo.`,
-    tenteEmSegundos,
-  );
-}
-
-/** 429 do teto diário global, em português, com Retry-After até a meia-noite. */
-export function respostaTetoDiario(tenteEmSegundos: number, oQue = "mensagens"): Response {
-  return json429(
-    `A MEIva atingiu o limite de ${oQue} de hoje. Volta a funcionar à meia-noite (horário de Brasília).`,
     tenteEmSegundos,
   );
 }

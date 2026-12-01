@@ -44,22 +44,24 @@ Preencha o `.env.local` (ele está no `.gitignore` e **nunca** deve ser commitad
 | `OPENROUTER_API_KEY` | openrouter.ai → Keys | servidor |
 | `OPENROUTER_MODEL` | openrouter.ai → Models (id do modelo) | servidor |
 | `OPENROUTER_MODEL_TRANSCRICAO` | opcional; padrão `openai/whisper-large-v3-turbo` | servidor (áudio → texto) |
-| `NEXT_PUBLIC_SUPABASE_URL` | Supabase → Project Settings → API | servidor |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase → Project Settings → API | reservado para o login (ainda não usado) |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Project Settings → API | **só servidor** (ignora o RLS) |
-| `APP_PASSWORD` | você escolhe | senha de acesso ao app (vazio = sem bloqueio, só para dev local) |
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase → Project Settings → API | servidor, proxy e navegador |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase → Project Settings → API | login e todos os dados da pessoa (com o RLS valendo) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Project Settings → API | **só servidor** (ignora o RLS): só convidados e cota diária |
+| `MEIVA_LIMITE_MENSAGENS_DIA` / `MEIVA_LIMITE_AUDIOS_DIA` | opcional; padrão 200 / 30 | cota diária por pessoa |
+| `MEIVA_LOGIN_EMAIL` | opcional; padrão desligado | `1` liga a entrada por código no e-mail (precisa de SMTP) |
 
-Rode as migrations de `supabase/migrations/` em ordem (`0001_lancamentos.sql`
-e `0002_agente.sql`) no seu projeto Supabase (SQL Editor ou
-`supabase db push`) e suba o app:
+Rode as migrations de `supabase/migrations/` em ordem no seu projeto Supabase
+(SQL Editor ou `supabase db push`). A `0004` só depois que o código com login
+estiver no ar (ordem completa e passos do Google em
+[docs/auth/configuracao.md](docs/auth/configuracao.md)). Depois, suba o app:
 
 ```powershell
 npm run dev   # http://localhost:3000
 ```
 
 Na Vercel, cadastre as mesmas variáveis em Project Settings → Environment
-Variables (Preview e Production). Com `APP_PASSWORD` preenchida, o navegador
-pede usuário e senha (HTTP Basic); o usuário pode ser qualquer um.
+Variables (Preview e Production). Cada MEI entra com a própria conta (Google;
+no beta, só e-mails da tabela `convidados`) e vê só o próprio caixa.
 
 ## Arquitetura
 
@@ -67,7 +69,7 @@ pede usuário e senha (HTTP Basic); o usuário pode ser qualquer um.
 chat (navegador)
   │  POST /api/interpret { mensagens }   (últimas 10)
   ▼
-proxy.ts (senha) ─▶ rate limit ─▶ agente (LLM via OpenRouter, function calling)
+proxy.ts (sessão) ─▶ rate limit ─▶ agente (LLM via OpenRouter, function calling)
                                      │  chama ferramentas; argumentos validados pelo Zod
                                      ▼
                                   ferramentas ─▶ repository ─▶ Supabase (Postgres)
@@ -98,15 +100,20 @@ proxy.ts (senha) ─▶ rate limit ─▶ agente (LLM via OpenRouter, function c
   saldo acumulado e o a receber. O "dia" é o de Brasília.
 - **Desfazer é soft delete**: a linha fica no banco com `anulado_em`
   preenchido e deixa de contar em tudo. Nada é apagado de verdade.
-- **Supabase** (`src/lib/supabase/`, `supabase/migrations/`): Postgres,
-  acessado só pelo servidor, com a service role.
-- **Acesso** (`src/proxy.ts`): senha única via HTTP Basic, até entrar o login
-  de verdade.
-- **Rate limit** (`src/lib/rate-limit.ts`): `/api/interpret` aceita 60
-  mensagens a cada 10 min por IP e 500 por dia no total (zera à meia-noite de
-  Brasília); o `/api/transcrever`, também 60 a cada 10 min por IP e 500 por
-  dia; o Desfazer, 30 a cada 10 min por IP. Os contadores ficam em
-  memória, por instância do servidor.
+- **Supabase** (`src/lib/supabase/`, `supabase/migrations/`): Postgres com
+  RLS. Os lançamentos são lidos e gravados com o login da pessoa (cliente
+  `@supabase/ssr` com os cookies da sessão), então o banco só devolve as
+  linhas dela (`user_id = auth.uid()`). A service role fica só para a lista de
+  convidados e a cota diária.
+- **Acesso** (`src/proxy.ts`, `src/lib/auth/`): login por conta (Google; código
+  por e-mail atrás de `MEIVA_LOGIN_EMAIL`), beta só para convidados. Rotas
+  públicas por lista exata; o resto exige sessão (API: 401; página: `/entrar`).
+  Toda rota e página também confere a sessão por conta própria
+  (`contextoDaRequisicao`).
+- **Limites** (`src/lib/rate-limit.ts`, `src/lib/cotas.ts`): por pessoa, não
+  por IP. Curtos, em memória (60 mensagens ou áudios e 30 ações a cada 10 min);
+  diários, no banco (`MEIVA_LIMITE_MENSAGENS_DIA=200`,
+  `MEIVA_LIMITE_AUDIOS_DIA=30`, zeram à meia-noite de Brasília).
 
 ### Áudio e privacidade (LGPD)
 
@@ -171,8 +178,8 @@ npm test
 
 Os testes não usam rede nem o `.env.local`: o modelo e o Supabase são
 substituídos por dados falsos (mocks) ou por um repositório em memória. Eles
-cobrem o agente e as ferramentas, as rotas da API (incluindo rate limit, senha
-e Desfazer), a transcrição de áudio (com o serviço simulado) e os erros do microfone, o saldo e o a receber, datas no fuso de Brasília, formatação em
+cobrem o agente e as ferramentas, as rotas da API (incluindo limites, login,
+contas separadas e Desfazer), a transcrição de áudio (com o serviço simulado) e os erros do microfone, o saldo e o a receber, datas no fuso de Brasília, formatação em
 reais, o histórico da conversa no `sessionStorage`, o sinal e o ícone de cada
 registro, as mensagens de erro e os design tokens (contraste e cores fixas).
 
@@ -182,7 +189,7 @@ Para testar o agente com um modelo de verdade, use `npm run comparar`.
 
 ```
 src/
-├── proxy.ts                       # senha de acesso (HTTP Basic)
+├── proxy.ts                       # sessão: rotas públicas exatas, o resto exige login
 ├── app/
 │   ├── api/interpret/route.ts     # POST: agente (com rate limit)
 │   ├── api/lancamentos/route.ts   # GET: lançamentos e resumo do dia

@@ -54,4 +54,16 @@ describe("dados de demonstração", () => {
     expect(cenarioDemoAtivo({ NODE_ENV: "development", MEIVA_DADOS_DEMO: "toString" })).toBeNull();
     expect(cenarioDemoAtivo({ NODE_ENV: "development" })).toBeNull();
   });
+
+  test("MEIVA_DADOS_DEMO é ignorado em produção, nos previews da Vercel, no build e nos testes", () => {
+    const demo = { MEIVA_DADOS_DEMO: "1" };
+    expect(cenarioDemoAtivo({ ...demo, NODE_ENV: "production" })).toBeNull();
+    expect(cenarioDemoAtivo({ ...demo, NODE_ENV: "production", VERCEL_ENV: "production" })).toBeNull();
+    expect(cenarioDemoAtivo({ ...demo, NODE_ENV: "production", VERCEL_ENV: "preview" })).toBeNull();
+    expect(cenarioDemoAtivo({ ...demo, NODE_ENV: "development", VERCEL_ENV: "preview" })).toBeNull();
+    expect(cenarioDemoAtivo({ ...demo, NODE_ENV: "test" })).toBeNull();
+    expect(cenarioDemoAtivo({ ...demo })).toBeNull();
+    // Só o `next dev` no computador (ou o `vercel dev`) liga.
+    expect(cenarioDemoAtivo({ ...demo, NODE_ENV: "development", VERCEL_ENV: "development" })).toBe("1");
+  });
 });
