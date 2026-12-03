@@ -26,6 +26,7 @@ O WhatsApp é um canal futuro para o mesmo agente, mas ainda não existe; o chat
 | --- | --- | --- |
 | Conversa | `/` | registrar venda, gasto, fiado e recebimento; ver, anular e corrigir o que foi anotado hoje |
 | Resumo | `/resumo` | ver quanto tem no caixa, o que entrou e o que saiu |
+| Extrato completo | `/extrato` | ver tudo o que entrou e saiu, dia por dia, com busca e filtros, e levar para fora (planilha ou PDF) (função extra: entra pelo Resumo) |
 | Fiados | `/fiados` | ver quem deve, quanto, e registrar um pagamento (função extra: aparece quando ligada) |
 | Mais ferramentas | `/ferramentas` | ligar e desligar funções, ligar ou desligar as sugestões, rever os primeiros passos e sair |
 

@@ -12,6 +12,7 @@ import {
   somarDiasISO,
 } from "@/lib/habilidades/regras";
 import { linhaNova, PERFIL_NOVO, type Perfil, type RegistroSugestao } from "@/lib/habilidades/tipos";
+import { fingirNaoPronta } from "./helpers/catalogo";
 
 // 10/03/2026, 15h em Brasília.
 const T0 = "2026-03-10T18:00:00.000Z";
@@ -128,7 +129,12 @@ describe("pode sugerir?", () => {
   });
 
   test("habilidade que ainda não está pronta nunca é sugerida", () => {
-    expect(podeSugerir(perfil(), linhaNova("extrato_completo"), T0, pedido())).toMatchObject({ ok: false });
+    const desfazer = fingirNaoPronta("extrato_completo");
+    try {
+      expect(podeSugerir(perfil(), linhaNova("extrato_completo"), T0, pedido())).toMatchObject({ ok: false });
+    } finally {
+      desfazer();
+    }
   });
 });
 
@@ -156,13 +162,24 @@ describe("ignoradas e pausa do dia", () => {
 });
 
 describe("bloco de estado para o agente", () => {
-  const linhas = (fiado = linhaNova("fiado")) => new Map([["fiado" as const, fiado]]);
+  const linhas = (fiado = linhaNova("fiado")) =>
+    new Map([
+      ["fiado" as const, fiado],
+      ["extrato_completo" as const, linhaNova("extrato_completo")],
+    ]);
 
   test("disponível, com quando ajuda", () => {
     const bloco = blocoDeEstado(perfil(), linhas(), T0, []);
     expect(bloco).toContain("Sugestões: ligadas (no máximo 1 por resposta).");
     expect(bloco).toContain("fiado (Fiados): desligada, disponível para sugerir");
-    expect(bloco).not.toContain("extrato_completo");
+    expect(bloco).toContain("extrato_completo (Extrato completo): desligada");
+    const desfazer = fingirNaoPronta("extrato_completo");
+    try {
+      // Função que não está pronta não aparece para o agente.
+      expect(blocoDeEstado(perfil(), linhas(), T0, [])).not.toContain("extrato_completo");
+    } finally {
+      desfazer();
+    }
   });
 
   test("recusada há N dias, ligada, desligadas e pendente", () => {

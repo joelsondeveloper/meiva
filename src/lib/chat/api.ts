@@ -1,3 +1,4 @@
+import type { PaginaExtrato } from "@/lib/extrato/extrato";
 import type { EntradaBoasVindas } from "@/lib/habilidades/boas-vindas";
 import type { IdHabilidade } from "@/lib/habilidades/catalogo";
 import type { Visao } from "@/lib/habilidades/servico";
@@ -119,6 +120,12 @@ export const restaurarLancamento = (id: string) =>
 /** Corrige: o servidor anula o antigo e cria o novo (o histórico fica). Valores em centavos. */
 export const corrigirLancamento = (id: string, correcao: Correcao) =>
   chamarApi<RespostaCorrigir>(`/api/lancamentos/${encodeURIComponent(id)}/corrigir`, json("POST", correcao));
+
+/** "Carregar mais" do Extrato completo: dias anteriores a `antes`, com os filtros da tela (query sem "?"). */
+export const buscarMaisExtrato = (query: string, antes: string) =>
+  chamarApi<PaginaExtrato>(`/api/extrato?${query ? `${query}&` : ""}antes=${encodeURIComponent(antes)}`, {
+    cache: "no-store",
+  });
 
 // --- funções extras (habilidades), boas-vindas e preferências ----------------
 

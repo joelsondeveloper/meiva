@@ -7,7 +7,7 @@ import { LinhaLancamento } from "@/components/lancamento/linha";
 import { Valor } from "@/components/valor";
 import { TextoComNumeros } from "@/components/texto-com-numeros";
 import type { Visao } from "@/lib/habilidades/servico";
-import { CartaoHabilidades, CartaoSugestao } from "./cartoes";
+import { CartaoHabilidades, CartaoSugestao, CartaoLink } from "./cartoes";
 
 /** O texto da MEIva não fica em bolha: só a pessoa tem bolha (não é um mensageiro). */
 const TEXTO_MEIVA = "mr-auto w-full max-w-[36rem]";
@@ -80,6 +80,7 @@ export function BolhaMensagem({
         {mensagem.cartao?.tipo === "sugestao" && onResponderSugestao && (
           <CartaoSugestao cartao={mensagem.cartao} onResponder={(aceitou) => onResponderSugestao(mensagem.id, aceitou)} />
         )}
+        {mensagem.cartao?.tipo === "link" && <CartaoLink cartao={mensagem.cartao} />}
         {mensagem.cartao?.tipo === "habilidades" && onFuncoesMudaram && (
           <CartaoHabilidades cartao={mensagem.cartao} onMudou={(v) => onFuncoesMudaram(mensagem.id, v)} />
         )}

@@ -51,6 +51,8 @@ describe("proxy: sem sessão", () => {
     expect(rotasDeApi().sort()).toEqual(
       [
         "/api/boas-vindas",
+        "/api/extrato",
+        "/api/extrato/csv",
         "/api/habilidades/00000000-0000-4000-8000-000000000001",
         "/api/habilidades/00000000-0000-4000-8000-000000000001/aberta",
         "/api/interpret",
@@ -75,7 +77,7 @@ describe("proxy: sem sessão", () => {
     }
   });
 
-  test.each(["/", "/resumo", "/fiados", "/fiados?pessoa=marta", "/ferramentas", "/qualquer-coisa"])(
+  test.each(["/", "/resumo", "/fiados", "/fiados?pessoa=marta", "/ferramentas", "/extrato", "/extrato/imprimir?tipo=saiu", "/qualquer-coisa"])(
     "página %s vai para /entrar (sem levar a query junto)",
     async (path) => {
       const res = await proxy(req(path));

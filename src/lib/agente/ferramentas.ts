@@ -14,6 +14,8 @@ import type { LancamentoSalvo, RepositorioLancamentos } from "@/lib/lancamentos/
 import type { Cartao } from "@/lib/habilidades/cartao";
 import { habilidade, habilidadesProntas, type IdHabilidade } from "@/lib/habilidades/catalogo";
 import type { ServicoHabilidades } from "@/lib/habilidades/servico";
+import { agruparPorDia, listarFiltrados, somarTotais } from "@/lib/extrato/extrato";
+import { linkDoExtrato, MAX_BUSCA, periodoDoIntervalo } from "@/lib/extrato/filtros";
 
 /**
  * Ferramentas do agente. Cada uma tem um schema Zod para os argumentos e roda
@@ -263,6 +265,62 @@ export async function listarUltimos(
   return { resultado: { lancamentos: ultimos.map(paraIA) }, efeitos: {} };
 }
 
+// --- consultar_movimentacoes -------------------------------------------------
+
+/** Até quantas movimentações voltam para a IA (o resto ela vê só nos totais e no link). */
+export const MAX_ITENS_CONSULTA = 15;
+
+export const ConsultarMovimentacoesArgs = z
+  .object({
+    de: Data,
+    ate: Data,
+    tipo: z.enum(["tudo", "entrou", "saiu"]).default("tudo"),
+    formas: z.array(z.enum(["pix", "dinheiro", "cartao", "fiado", "sem_forma"])).max(5).default([]),
+    busca: z.string().trim().max(MAX_BUSCA).default(""),
+  })
+  .refine((a) => a.de <= a.ate, { message: "de precisa ser menor ou igual a ate." });
+
+/**
+ * Lista as movimentações de um período com filtros (tipo, forma, palavra),
+ * com os totais. Se o Extrato completo estiver ligado, a tela ganha um botão
+ * para o /extrato com os mesmos filtros.
+ */
+export async function consultarMovimentacoes(
+  args: z.infer<typeof ConsultarMovimentacoesArgs>,
+  { repo, hoje, habilidades }: ContextoFerramentas,
+): Promise<ExecucaoFerramenta> {
+  const filtros = { periodo: periodoDoIntervalo(args.de, args.ate, hoje), ...args, formas: [...new Set(args.formas)] };
+  const todas = await listarFiltrados(repo, filtros);
+  const validas = todas.filter((l) => !l.anulado_em);
+  const totais = somarTotais(validas);
+  const itens = agruparPorDia(validas)
+    .flatMap((d) => d.lancamentos)
+    .slice(0, MAX_ITENS_CONSULTA);
+
+  const extratoLigado = habilidades ? await habilidades.servico.ligada("extrato_completo") : false;
+  const link = linkDoExtrato(filtros);
+  return {
+    resultado: {
+      de: args.de,
+      ate: args.ate,
+      totais: {
+        entrou_centavos: totais.entrou,
+        saiu_centavos: totais.saiu,
+        saldo_centavos: totais.saldo,
+        vendido_fiado_centavos: totais.fiado,
+        quantidade: totais.quantidade,
+      },
+      movimentacoes: itens.map(paraIA),
+      mais_antigas_fora_da_lista: Math.max(0, validas.length - itens.length),
+      extrato_ligado: extratoLigado,
+      ...(extratoLigado
+        ? { botao_na_tela: "A tela mostra um botão para abrir o extrato com estes filtros. Diga que é só tocar nele." }
+        : {}),
+    },
+    efeitos: extratoLigado ? { cartao: { tipo: "link", href: link, rotulo: "Ver no extrato" } } : {},
+  };
+}
+
 // --- desfazer_lancamento -----------------------------------------------------
 
 export const DesfazerArgs = z.object({ id: Id });
@@ -470,6 +528,12 @@ export const FERRAMENTAS = {
       "Resumo do caixa entre duas datas (inclusive): entradas, saídas, saldo, vendas, aportes, recebimentos, despesas, retiradas e o a receber global.",
     args: ConsultarResumoArgs,
     executar: consultarResumo,
+  },
+  consultar_movimentacoes: {
+    descricao:
+      "Lista as movimentações de um período (inclusive) com filtros opcionais: tipo (entrou/saiu), formas de pagamento e uma palavra (descrição ou pessoa). Devolve os totais e até 15 movimentações, mais novas primeiro. Use para 'o que eu gastei no Pix esta semana?', 'quando vendi bolo de cenoura?'. Se o Extrato completo estiver ligado, a tela mostra um botão para abrir o extrato filtrado.",
+    args: ConsultarMovimentacoesArgs,
+    executar: consultarMovimentacoes,
   },
   listar_ultimos: {
     descricao: "Lista os últimos lançamentos (mais recentes primeiro, até 10), com id.",

@@ -5,6 +5,7 @@ import { RepositorioHabilidadesMemoria } from "@/lib/habilidades/repositorio-mem
 import { somarDiasISO } from "@/lib/habilidades/regras";
 import { criarServicoHabilidades } from "@/lib/habilidades/servico";
 import type { RepositorioHabilidades } from "@/lib/habilidades/tipos";
+import { fingirNaoPronta } from "./helpers/catalogo";
 
 const T0 = "2026-03-10T18:00:00.000Z"; // 15h em Brasília
 let agora = T0;
@@ -42,6 +43,8 @@ describe("serviço de habilidades", () => {
     expect(v.perfil).toMatchObject({ boas_vindas_concluida_em: null, boas_vindas_passo: 1, sugestoes_ligadas: true });
     expect(v.habilidades).toEqual([
       expect.objectContaining({ id: "fiado", ligada: false, novo: false, aba: { href: "/fiados", rotulo: "Fiados" } }),
+      // Sem aba própria: nunca ganha o selo "Novo".
+      expect.objectContaining({ id: "extrato_completo", ligada: false, novo: false, aba: null }),
     ]);
   });
 
@@ -178,8 +181,16 @@ describe("ferramentas de habilidade do agente", () => {
   });
 
   test("habilidade que não está pronta nem aparece como opção", async () => {
-    const r = await exec("sugerir_habilidade", { habilidade: "extrato_completo", motivo: "quer ver o mês" });
-    expect(r.resultado).toMatchObject({ erro: "Argumentos inválidos." });
+    const desfazer = fingirNaoPronta("extrato_completo");
+    try {
+      const r = await exec("sugerir_habilidade", { habilidade: "extrato_completo", motivo: "quer ver o mês" });
+      // Recusa (o schema real nem lista a função; aqui o serviço barra): nada sugerido, nada registrado.
+      expect(r.resultado).toMatchObject({ erro: expect.any(String) });
+      expect(r.efeitos.cartao).toBeUndefined();
+      expect(repo.registro()).toHaveLength(0);
+    } finally {
+      desfazer();
+    }
   });
 
   test("responder_sugestao (texto/voz) usa a mesma lógica dos botões", async () => {
@@ -227,7 +238,10 @@ describe("ferramentas de habilidade do agente", () => {
     const r = await exec("mostrar_habilidades", {});
     expect(r.efeitos.cartao).toEqual({
       tipo: "habilidades",
-      itens: [{ id: "fiado", nome: "Fiados", frase: expect.any(String), ligada: false }],
+      itens: [
+        { id: "fiado", nome: "Fiados", frase: expect.any(String), ligada: false },
+        { id: "extrato_completo", nome: "Extrato completo", frase: expect.any(String), ligada: false },
+      ],
     });
     // Não conta como sugestão.
     expect(repo.registro()).toHaveLength(2);

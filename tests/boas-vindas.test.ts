@@ -23,6 +23,7 @@ const rotaHabilidade = await import("@/app/api/habilidades/[id]/route");
 const rotaAberta = await import("@/app/api/habilidades/[id]/aberta/route");
 const rotaSugestoes = await import("@/app/api/sugestoes/route");
 const rotaPreferencias = await import("@/app/api/preferencias/route");
+const { fingirNaoPronta } = await import("./helpers/catalogo");
 
 const T = "2026-03-10T18:00:00.000Z";
 const perfil = (p: Partial<Perfil> = {}): Perfil => ({ ...PERFIL_NOVO, ...p });
@@ -179,7 +180,12 @@ describe("rotas de boas-vindas e habilidades", () => {
     expect(desligado.habilidades[0]).toMatchObject({ ligada: false });
     expect((await habilidadesDe(USUARIO_A).listar())[0]).toMatchObject({ origem: "menu" });
     expect((await rotaHabilidade.POST(post("/api/habilidades/estoque", { acao: "ligar" }), params("estoque"))).status).toBe(404);
-    expect((await rotaHabilidade.POST(post("/api/habilidades/extrato_completo", { acao: "ligar" }), params("extrato_completo"))).status).toBe(404);
+    const desfazer = fingirNaoPronta("extrato_completo");
+    try {
+      expect((await rotaHabilidade.POST(post("/api/habilidades/extrato_completo", { acao: "ligar" }), params("extrato_completo"))).status).toBe(404);
+    } finally {
+      desfazer();
+    }
     expect((await rotaHabilidade.POST(post("/api/habilidades/fiado", { acao: "apagar" }), params("fiado"))).status).toBe(400);
   });
 

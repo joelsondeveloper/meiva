@@ -88,13 +88,17 @@ proxy.ts (sessão) ─▶ rate limit ─▶ agente (LLM via OpenRouter, function
 - **Agente** (`src/lib/agente/`): a IA conversa e chama ferramentas até ter
   uma resposta em texto (no máximo 6 rodadas). Ferramentas:
   `registrar_lancamentos`, `buscar_devedores`, `consultar_resumo`,
-  `listar_ultimos`, `desfazer_lancamento` e `corrigir_lancamento`. Os
+  `listar_ultimos`, `desfazer_lancamento`, `corrigir_lancamento` e
+  `consultar_movimentacoes` (período, tipo, forma e busca; com o Extrato
+  completo ligado, a resposta ganha o botão "Ver no extrato"), entre outras. Os
   argumentos de toda ferramenta passam pelo Zod no servidor: nada é gravado
   sem validação.
 - **API** (`src/app/api/`):
   - `POST /api/interpret`: roda o agente e devolve `{ resposta, resumo, lancamentosCriados }`;
   - `GET /api/lancamentos?data=`: lançamentos do dia e resumo;
   - `POST /api/lancamentos/[id]/desfazer`: o botão Desfazer;
+  - `GET /api/extrato?periodo=&tipo=&forma=&busca=&antes=`: extrato filtrado, por dia, paginado;
+  - `GET /api/extrato/csv?…`: o mesmo, em planilha (`;`, BOM UTF-8);
   - `POST /api/transcrever`: recebe a gravação (multipart, campo `audio`, até
     2 MB) e devolve `{ texto }`. Só transcreve; quem envia é a pessoa.
 - **Lançamentos** (`src/lib/lancamentos/`): valores sempre em centavos. Cada
@@ -212,6 +216,9 @@ src/
 │   ├── layout.tsx                 # fonte, metadados, theme-color e navegação
 │   ├── page.tsx                   # Conversa (chat com o agente)
 │   ├── resumo/page.tsx            # Resumo: caixa, entrou e saiu, fiados, últimas anotações
+│   ├── extrato/page.tsx           # Extrato completo: filtros na URL, lista por dia, CSV (função extra)
+│   ├── extrato/imprimir/page.tsx  # versão limpa para imprimir ou salvar PDF
+│   ├── api/extrato, api/extrato/csv  # GET: extrato filtrado e planilha
 │   ├── fiados/page.tsx            # Fiados: quem deve, por pessoa, e Registrar pagamento (função extra)
 │   ├── ferramentas/page.tsx       # Mais ferramentas: funções, sugestões, marcos e Sair
 │   ├── api/perfil, api/boas-vindas, api/habilidades/[id], api/sugestoes, api/preferencias
@@ -225,6 +232,7 @@ src/
 └── lib/
     ├── agente/                    # agente, prompt, ferramentas e repositório em memória
     ├── chat/                      # chamadas da API, histórico, categoria e regras da gravação
+    ├── extrato/                   # filtros (URL), agrupamento por dia, paginação, totais e CSV
     ├── dados/                     # repositório das páginas Resumo/Fiados e períodos
     ├── habilidades/               # funções extras: catálogo, regras de sugestão, boas-vindas, marcos
     ├── interpreter/               # schemas Zod (e o interpretador antigo, ainda não removido)
