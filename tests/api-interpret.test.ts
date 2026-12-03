@@ -13,7 +13,7 @@ vi.mock("@/lib/auth/contexto", async (original) => ({
   ...(await original<typeof import("@/lib/auth/contexto")>()),
   contextoDaRequisicao: async () => (await import("./helpers/sessao")).contextoFalso(),
 }));
-const { reiniciarSessao, repoDe, sessaoFalsa, USUARIO_A, USUARIO_B } = await import("./helpers/sessao");
+const { reiniciarSessao, repoDe, sessaoFalsa, habilidadesDe, USUARIO_A, USUARIO_B } = await import("./helpers/sessao");
 
 const { agente, ErroAgente } = await import("@/lib/agente/agente");
 const { montarResumoCaixa } = await import("@/lib/lancamentos/resumo");
@@ -63,10 +63,11 @@ describe("POST /api/interpret", () => {
     const res = await post({ mensagens: [user("vendi 3 blusas a 50 no pix")] });
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ resposta: "Registrei.", resumo, lancamentosCriados: [salvo] });
+    expect(await res.json()).toEqual({ resposta: "Registrei.", resumo, lancamentosCriados: [salvo], cartao: null, habilidadesMudaram: false, respondidas: [], marcos: {} });
     expect(mAgente).toHaveBeenCalledWith({
       mensagens: [user("vendi 3 blusas a 50 no pix")],
       repositorio: expect.objectContaining({ userId: USUARIO_A }),
+      habilidades: expect.anything(),
     });
   });
 
@@ -118,6 +119,7 @@ describe("POST /api/interpret", () => {
       resposta: "Registrei, mas não consegui montar a resposta. Confira a lista abaixo.",
       resumo,
       lancamentosCriados: [salvo],
+      cartao: null, habilidadesMudaram: false, respondidas: [], marcos: {},
     });
   });
 
@@ -191,5 +193,41 @@ describe("POST /api/interpret", () => {
     expect((await post({ mensagens: [user("vendi uma meia a 9")] })).status).toBe(200);
     expect(repoDe(USUARIO_B).todos()).toHaveLength(1);
     expect(repoDe(USUARIO_A).todos()).toHaveLength(0);
+  });
+});
+
+describe("POST /api/interpret: habilidades, marcos e boas-vindas", () => {
+  test("a primeira anotação conclui as boas-vindas e marca o marco da venda", async () => {
+    mAgente.mockResolvedValue({
+      resposta: "Anotei.",
+      lancamentosCriados: [salvo],
+      chamadas: [{ nome: "registrar_lancamentos", args: {}, resultado: { criados: [{ natureza: "venda" }] } }],
+    });
+    mResumo.mockResolvedValue(resumo);
+    const body = await (await post({ mensagens: [user("vendi 2 blusas a 40 no pix")] })).json();
+    expect(body.marcos).toEqual({ primeira_venda: expect.any(String) });
+    expect((await habilidadesDe(USUARIO_A).lerPerfil())?.boas_vindas_concluida_em).toEqual(expect.any(String));
+  });
+
+  test("sugestão sem resposta vira ignorada na mensagem seguinte; 2 seguidas pausam o dia", async () => {
+    mResumo.mockResolvedValue(resumo);
+    mAgente.mockImplementation(async ({ habilidades }) => {
+      const r = await habilidades!.sugerir("fiado", "anotou o fiado da Marta", false);
+      return { resposta: "Quer ver os fiados?", lancamentosCriados: [], chamadas: [], cartao: r.ok ? { tipo: "sugestao", habilidade: "fiado", nome: "Fiados", frase: "", resposta: null } : null };
+    });
+    const primeira = await (await post({ mensagens: [user("a marta levou fiado")] })).json();
+    expect(primeira.cartao).toMatchObject({ tipo: "sugestao" });
+    await new Promise((r) => setTimeout(r, 5));
+    const segunda = await (await post({ mensagens: [user("vendi uma saia")] })).json();
+    // A 1ª ficou sem resposta (ignorada) e por isso a 2ª não pôde ser feita nesta mensagem.
+    expect(segunda.cartao).toBeNull();
+    expect(habilidadesDe(USUARIO_A).registro().map((s) => s.resposta)).toEqual(["ignorou"]);
+
+    await new Promise((r) => setTimeout(r, 5));
+    await post({ mensagens: [user("e mais uma")] }); // sugere de novo (nada pendente)
+    await new Promise((r) => setTimeout(r, 5));
+    await post({ mensagens: [user("outra coisa")] }); // ignorou a 2ª: pausa
+    const perfil = await habilidadesDe(USUARIO_A).lerPerfil();
+    expect(perfil).toMatchObject({ ignoradas_seguidas: 2, sugestoes_pausadas_em: expect.any(String) });
   });
 });
