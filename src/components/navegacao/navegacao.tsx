@@ -1,32 +1,96 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { IconeConversa, IconeFiados, IconeResumo } from "@/components/icones";
-import { BotaoSair } from "@/components/auth/botao-sair";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useRef, type ComponentType } from "react";
+import { IconeConversa, IconeFiados, IconeMais, IconeResumo } from "@/components/icones";
 import { Marca } from "@/components/marca";
 import { PAGINA_ENTRAR } from "@/lib/auth/rotas";
+import { marcarAbaAberta } from "@/lib/chat/api";
+import type { AbaNavegacao } from "@/lib/habilidades/abas";
 
-/** As três páginas, na mesma ordem e com os mesmos nomes no celular e no computador. */
-const PAGINAS = [
-  { href: "/", rotulo: "Conversa", Icone: IconeConversa },
-  { href: "/resumo", rotulo: "Resumo", Icone: IconeResumo },
-  { href: "/fiados", rotulo: "Fiados", Icone: IconeFiados },
-] as const;
+const ICONES: Record<string, ComponentType<{ className?: string }>> = {
+  "/": IconeConversa,
+  "/resumo": IconeResumo,
+  "/fiados": IconeFiados,
+  "/ferramentas": IconeMais,
+};
 
 const ativa = (pathname: string, href: string) =>
   href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
 
+/** Selo "Novo": aba que apareceu e a pessoa ainda não abriu. */
+function SeloNovo({ className = "" }: { className?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`pointer-events-none rounded-selo bg-primaria px-1.5 text-base font-bold text-sobre-primaria ${className}`}
+    >
+      Novo
+    </span>
+  );
+}
+
 /**
  * Celular: barra de abas fixa embaixo (ícone + rótulo sempre visíveis).
  * Computador (≥ 1024px): barra lateral com a marca no topo.
- * A aba atual muda de cor E de forma (pílula preenchida, texto em negrito)
- * e é anunciada com aria-current. "Sair" fica no pé da barra lateral (no
- * celular, no topo do Resumo e dos Fiados). Na tela de entrar não aparece.
+ *
+ * Abas: Conversa, Resumo, as funções ligadas (Fiados, ...) e "Mais", sempre
+ * nessa ordem fixa (abasDaPessoa). "Mais" é sempre a última: no celular, o
+ * último item da barra; no computador, o fim da lateral. Uma aba ligada
+ * nunca some sozinha nem muda de lugar. Aba nova ganha o selo "Novo" até a
+ * pessoa abrir uma vez.
+ *
+ * A aba atual muda de cor E de forma (pílula preenchida, texto em negrito) e é
+ * anunciada com aria-current. Na tela de entrar não aparece.
+ * `abas` null: ainda carregando (a barra aparece vazia, sem itens que pulem de lugar).
  */
-export function Navegacao() {
+export function Navegacao({ abas }: { abas: AbaNavegacao[] | null }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const marcando = useRef<string | null>(null);
+
+  // Abriu uma aba com o selo "Novo": avisa o servidor e o selo some.
+  const novaAberta = abas?.find((a) => a.novo && a.habilidade && ativa(pathname, a.href))?.habilidade ?? null;
+  useEffect(() => {
+    if (!novaAberta || marcando.current === novaAberta) return;
+    marcando.current = novaAberta;
+    marcarAbaAberta(novaAberta).then(
+      () => router.refresh(),
+      () => {
+        marcando.current = null;
+      },
+    );
+  }, [novaAberta, router]);
+
   if (pathname === PAGINA_ENTRAR) return null;
+
+  const lista = abas ?? [];
+  const principais = lista.filter((a) => a.href !== "/ferramentas");
+  const mais = lista.find((a) => a.href === "/ferramentas");
+
+  const itemLateral = (a: AbaNavegacao) => {
+    const atual = ativa(pathname, a.href);
+    const Icone = ICONES[a.href] ?? IconeMais;
+    return (
+      <Link
+        href={a.href}
+        aria-current={atual ? "page" : undefined}
+        className={`flex min-h-12 items-center gap-3 rounded-controle px-4 text-lg transition-colors duration-150 ${
+          atual ? "bg-primaria-suave font-bold text-primaria" : "text-texto-suave hover:bg-fundo hover:text-texto"
+        }`}
+      >
+        <Icone />
+        {a.rotulo}
+        {a.novo && (
+          <>
+            <SeloNovo className="ml-auto" />
+            <span className="sr-only"> (novo)</span>
+          </>
+        )}
+      </Link>
+    );
+  };
 
   return (
     <>
@@ -39,29 +103,11 @@ export function Navegacao() {
           <span className="sr-only">: início</span>
         </Link>
         <ul className="flex flex-col gap-2">
-          {PAGINAS.map(({ href, rotulo, Icone }) => {
-            const atual = ativa(pathname, href);
-            return (
-              <li key={href}>
-                <Link
-                  href={href}
-                  aria-current={atual ? "page" : undefined}
-                  className={`flex min-h-12 items-center gap-3 rounded-controle px-4 text-lg transition-colors duration-150 ${
-                    atual
-                      ? "bg-primaria-suave font-bold text-primaria"
-                      : "text-texto-suave hover:bg-fundo hover:text-texto"
-                  }`}
-                >
-                  <Icone />
-                  {rotulo}
-                </Link>
-              </li>
-            );
-          })}
+          {principais.map((a) => (
+            <li key={a.href}>{itemLateral(a)}</li>
+          ))}
         </ul>
-        <div className="mt-auto border-t border-borda pt-4">
-          <BotaoSair className="w-full px-4 text-lg" />
-        </div>
+        {mais && <div className="mt-auto border-t border-borda pt-4">{itemLateral(mais)}</div>}
       </nav>
 
       <nav
@@ -69,21 +115,29 @@ export function Navegacao() {
         data-abas
         className="fixed inset-x-0 bottom-0 z-20 border-t border-borda bg-superficie pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
-        <ul className="mx-auto grid h-18 max-w-md grid-cols-3 px-2">
-          {PAGINAS.map(({ href, rotulo, Icone }) => {
-            const atual = ativa(pathname, href);
+        <ul
+          className="mx-auto grid h-18 max-w-lg px-1"
+          style={{ gridTemplateColumns: `repeat(${Math.max(lista.length, 1)}, minmax(0, 1fr))` }}
+        >
+          {lista.map((a) => {
+            const atual = ativa(pathname, a.href);
+            const Icone = ICONES[a.href] ?? IconeMais;
             return (
-              <li key={href} className="flex">
+              <li key={a.href} className="flex min-w-0">
                 <Link
-                  href={href}
+                  href={a.href}
                   aria-current={atual ? "page" : undefined}
                   data-sem-movimento-reduzido
-                  className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 text-base transition-[color,scale] duration-150 active:scale-[0.97] before:absolute before:inset-x-5 before:top-0 before:h-[3px] before:rounded-b-full before:bg-primaria before:transition-transform before:duration-200 before:ease-[var(--ease-saida)] ${
+                  className={`relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-base transition-[color,scale] duration-150 active:scale-[0.97] before:absolute before:inset-x-4 before:top-0 before:h-[3px] before:rounded-b-full before:bg-primaria before:transition-transform before:duration-200 before:ease-[var(--ease-saida)] ${
                     atual ? "font-bold text-primaria before:scale-x-100" : "text-texto-suave before:scale-x-0"
                   }`}
                 >
-                  <Icone className="size-6" />
-                  {rotulo}
+                  <span className="relative">
+                    <Icone className="size-6" />
+                    {a.novo && <SeloNovo className="absolute -top-2.5 left-[calc(100%-0.375rem)] z-10" />}
+                  </span>
+                  {a.rotulo}
+                  {a.novo && <span className="sr-only"> (novo)</span>}
                 </Link>
               </li>
             );

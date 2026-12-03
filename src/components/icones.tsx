@@ -252,3 +252,28 @@ export const IconeEmail = (p: P) => (
     <path d="m3.5 6.5 8.5 6.5 8.5-6.5" />
   </Icone>
 );
+
+/** "Mais": quatro quadrados (outras ferramentas), como o "mais" de apps de banco. */
+export const IconeMais = (p: P) => (
+  <Icone {...p}>
+    <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" />
+    <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" />
+    <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" />
+    <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" />
+  </Icone>
+);
+
+/** Marcos: bandeira. */
+export const IconeMarco = (p: P) => (
+  <Icone {...p}>
+    <path d="M5 21V4" />
+    <path d="M5 4h11l-2 4 2 4H5" />
+  </Icone>
+);
+
+/** Círculo vazio (marco ainda não feito). */
+export const IconeCirculo = (p: P) => (
+  <Icone {...p}>
+    <circle cx="12" cy="12" r="8" />
+  </Icone>
+);

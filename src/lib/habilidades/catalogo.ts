@@ -1,0 +1,102 @@
+/**
+ * Catálogo de habilidades: funções extras que começam escondidas e a pessoa
+ * liga quando precisa (nas boas-vindas, aceitando uma sugestão, pedindo no
+ * chat ou no menu "Mais").
+ *
+ * O núcleo NÃO está aqui e nunca desliga: Conversa (chat), saldo, a lista
+ * "Hoje" e o Resumo.
+ *
+ * Desligar uma habilidade só esconde a tela. Os dados ficam como estão e as
+ * regras de dinheiro não mudam (fiado continua fora do saldo, etc.).
+ *
+ * Para criar uma nova: acrescente o id em IdHabilidade, a entrada em
+ * HABILIDADES (com `pronta: false` até a tela existir) e, se tiver aba, a
+ * posição dela em ORDEM_DAS_ABAS. Habilidade não pronta não aparece para a
+ * pessoa nem para o agente.
+ */
+
+/** Ids possíveis. As futuras ('precos_salvos', 'estoque') entram aqui quando forem começadas. */
+export type IdHabilidade = "fiado" | "extrato_completo";
+
+export type Aba = {
+  href: string;
+  /** Rótulo curto da aba (barra de baixo e lateral). */
+  rotulo: string;
+};
+
+export type Habilidade = {
+  id: IdHabilidade;
+  /** Nome para a pessoa ("os Fiados"). */
+  nome: string;
+  /** Nome com artigo, para frases ("Liguei os Fiados"). */
+  nomeComArtigo: string;
+  /** Título da tela quando a pessoa abre a rota com a função desligada. */
+  tituloDesligada: string;
+  /** O que faz, numa frase curta e sem jargão. */
+  frase: string;
+  /** Para o agente: em que situação da conversa ela ajuda de verdade. */
+  quandoAjuda: string;
+  /** Onde aparece na tela quando ligada (para o agente e para os avisos). */
+  ondeAparece: string;
+  /** Aba própria, se tiver. */
+  aba: Aba | null;
+  /** false = ainda não existe a tela: não aparece para ninguém. */
+  pronta: boolean;
+};
+
+export const HABILIDADES: readonly Habilidade[] = [
+  {
+    id: "fiado",
+    nome: "Fiados",
+    nomeComArtigo: "os Fiados",
+    tituloDesligada: "Os Fiados estão desligados",
+    frase: "Mostra quem comprou fiado, quanto cada pessoa deve e ajuda a cobrar.",
+    quandoAjuda:
+      "A pessoa vende fiado (pra pagar depois), fala de cliente que deve, de caderninho, ou pergunta quem está devendo.",
+    ondeAparece: "na aba Fiados",
+    aba: { href: "/fiados", rotulo: "Fiados" },
+    pronta: true,
+  },
+  {
+    id: "extrato_completo",
+    nome: "Extrato completo",
+    nomeComArtigo: "o Extrato completo",
+    tituloDesligada: "O Extrato completo está desligado",
+    frase: "Mostra tudo o que entrou e saiu, dia por dia, com busca e filtros.",
+    quandoAjuda:
+      "A pessoa quer ver a lista de movimentações de dias passados, procurar uma venda antiga ou conferir o mês inteiro.",
+    ondeAparece: "na aba Extrato",
+    aba: { href: "/extrato", rotulo: "Extrato" },
+    pronta: false,
+  },
+];
+
+/**
+ * Ordem FIXA das abas: uma aba ligada sempre entra no mesmo lugar e nunca
+ * troca de posição. "Mais" é sempre a última.
+ */
+export const ORDEM_DAS_ABAS: readonly string[] = ["/", "/resumo", "/fiados", "/extrato", "/ferramentas"];
+
+const PORTA = new Map(HABILIDADES.map((h) => [h.id, h]));
+
+export function habilidade(id: IdHabilidade): Habilidade {
+  const h = PORTA.get(id);
+  if (!h) throw new Error(`Habilidade desconhecida: ${id}`);
+  return h;
+}
+
+/** As que a pessoa pode ver, ligar e desligar. */
+export const habilidadesProntas = (): Habilidade[] => HABILIDADES.filter((h) => h.pronta);
+
+export function ehIdHabilidade(v: unknown): v is IdHabilidade {
+  return typeof v === "string" && PORTA.has(v as IdHabilidade);
+}
+
+export function ehHabilidadePronta(v: unknown): v is IdHabilidade {
+  return ehIdHabilidade(v) && habilidade(v).pronta;
+}
+
+/** Habilidade dona de uma rota (ex.: "/fiados" → fiado), ou null para rotas do núcleo. */
+export function habilidadeDaRota(pathname: string): Habilidade | null {
+  return HABILIDADES.find((h) => h.aba && (pathname === h.aba.href || pathname.startsWith(`${h.aba.href}/`))) ?? null;
+}

@@ -108,3 +108,9 @@ export function respostaLimiteExcedido(tenteEmSegundos: number, oQue = "requisi�
     tenteEmSegundos,
   );
 }
+
+/**
+ * Boas-vindas, ligar/desligar funções, responder sugestões e preferências:
+ * 60 a cada 10 minutos por pessoa (toques de botão, nada caro).
+ */
+export const rateLimitHabilidades = criarRateLimit({ limite: 60, janelaMs: 10 * 60 * 1000 });

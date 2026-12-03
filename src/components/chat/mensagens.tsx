@@ -6,6 +6,8 @@ import { IconeAlerta, IconeDesfazer } from "@/components/icones";
 import { LinhaLancamento } from "@/components/lancamento/linha";
 import { Valor } from "@/components/valor";
 import { TextoComNumeros } from "@/components/texto-com-numeros";
+import type { Visao } from "@/lib/habilidades/servico";
+import { CartaoHabilidades, CartaoSugestao } from "./cartoes";
 
 /** O texto da MEIva não fica em bolha: só a pessoa tem bolha (não é um mensageiro). */
 const TEXTO_MEIVA = "mr-auto w-full max-w-[36rem]";
@@ -19,6 +21,10 @@ type Props = {
   caixaAgora?: number | null;
   /** Anulado ou não, segundo o extrato de hoje (manda mais que `desfeitos`, que é só desta aba). */
   anuladoNoDia?: ReadonlyMap<string, boolean>;
+  /** Botões [Sim, quero] / [Agora não] do cartão de sugestão. */
+  onResponderSugestao?: (mensagemId: string, aceitou: boolean) => Promise<void>;
+  /** Ligar/Desligar no cartão de funções. */
+  onFuncoesMudaram?: (mensagemId: string, visao: Visao) => void;
 };
 
 const hora = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
@@ -38,6 +44,8 @@ export function BolhaMensagem({
   onDesfazer,
   caixaAgora = null,
   anuladoNoDia = SEM_ESTADO,
+  onResponderSugestao,
+  onFuncoesMudaram,
 }: Props) {
   if (mensagem.autor === "usuario") {
     return (
@@ -68,6 +76,12 @@ export function BolhaMensagem({
             onDesfazer={onDesfazer}
             caixaAgora={caixaAgora}
           />
+        )}
+        {mensagem.cartao?.tipo === "sugestao" && onResponderSugestao && (
+          <CartaoSugestao cartao={mensagem.cartao} onResponder={(aceitou) => onResponderSugestao(mensagem.id, aceitou)} />
+        )}
+        {mensagem.cartao?.tipo === "habilidades" && onFuncoesMudaram && (
+          <CartaoHabilidades cartao={mensagem.cartao} onMudou={(v) => onFuncoesMudaram(mensagem.id, v)} />
         )}
       </div>
     );
