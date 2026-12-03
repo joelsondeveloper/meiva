@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Atkinson_Hyperlegible_Next, Lexend } from "next/font/google";
+import { Suspense } from "react";
 import { Navegacao } from "@/components/navegacao/navegacao";
+import { NavegacaoServidor } from "@/components/navegacao/navegacao-servidor";
 import "./globals.css";
 
 /**
@@ -110,7 +112,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           Pular para o conteúdo
         </a>
         <div className="lg:flex">
-          <Navegacao />
+          <Suspense fallback={<Navegacao abas={null} />}>
+            <NavegacaoServidor />
+          </Suspense>
           <div id="conteudo" className="min-w-0 flex-1">
             {children}
           </div>

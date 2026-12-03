@@ -26,11 +26,19 @@ describe("definições", () => {
   test("todas as ferramentas têm JSON Schema de objeto", () => {
     expect(DEFINICOES_FERRAMENTAS.map((d) => d.function.name).sort()).toEqual([
       "buscar_devedores",
+      "consultar_movimentacoes",
       "consultar_resumo",
       "corrigir_lancamento",
       "desfazer_lancamento",
+      "desligar_habilidade",
+      "ligar_habilidade",
       "listar_ultimos",
+      "mostrar_habilidades",
+      "parar_sugestoes",
       "registrar_lancamentos",
+      "responder_sugestao",
+      "sugerir_habilidade",
+      "voltar_sugestoes",
     ]);
     for (const d of DEFINICOES_FERRAMENTAS) expect(d.function.parameters).toMatchObject({ type: "object" });
   });

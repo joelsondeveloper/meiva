@@ -53,7 +53,11 @@ Preencha o `.env.local` (ele está no `.gitignore` e **nunca** deve ser commitad
 Rode as migrations de `supabase/migrations/` em ordem no seu projeto Supabase
 (SQL Editor ou `supabase db push`). A `0004` só depois que o código com login
 estiver no ar (ordem completa e passos do Google em
-[docs/auth/configuracao.md](docs/auth/configuracao.md)). Depois, suba o app:
+[docs/auth/configuracao.md](docs/auth/configuracao.md)). A `0005` (funções
+extras: perfil, funções ligadas e registro de sugestões) liga os Fiados de quem
+já tem fiado e marca as boas-vindas como feitas para quem já anotou algo;
+confira com `supabase/tests/habilidades.sql` (roda numa transação e desfaz
+tudo no fim). Depois, suba o app:
 
 ```powershell
 npm run dev   # http://localhost:3000
@@ -84,13 +88,17 @@ proxy.ts (sessão) ─▶ rate limit ─▶ agente (LLM via OpenRouter, function
 - **Agente** (`src/lib/agente/`): a IA conversa e chama ferramentas até ter
   uma resposta em texto (no máximo 6 rodadas). Ferramentas:
   `registrar_lancamentos`, `buscar_devedores`, `consultar_resumo`,
-  `listar_ultimos`, `desfazer_lancamento` e `corrigir_lancamento`. Os
+  `listar_ultimos`, `desfazer_lancamento`, `corrigir_lancamento` e
+  `consultar_movimentacoes` (período, tipo, forma e busca; com o Extrato
+  completo ligado, a resposta ganha o botão "Ver no extrato"), entre outras. Os
   argumentos de toda ferramenta passam pelo Zod no servidor: nada é gravado
   sem validação.
 - **API** (`src/app/api/`):
   - `POST /api/interpret`: roda o agente e devolve `{ resposta, resumo, lancamentosCriados }`;
   - `GET /api/lancamentos?data=`: lançamentos do dia e resumo;
   - `POST /api/lancamentos/[id]/desfazer`: o botão Desfazer;
+  - `GET /api/extrato?periodo=&tipo=&forma=&busca=&antes=`: extrato filtrado, por dia, paginado;
+  - `GET /api/extrato/csv?…`: o mesmo, em planilha (`;`, BOM UTF-8);
   - `POST /api/transcrever`: recebe a gravação (multipart, campo `audio`, até
     2 MB) e devolve `{ texto }`. Só transcreve; quem envia é a pessoa.
 - **Lançamentos** (`src/lib/lancamentos/`): valores sempre em centavos. Cada
@@ -110,6 +118,14 @@ proxy.ts (sessão) ─▶ rate limit ─▶ agente (LLM via OpenRouter, function
   públicas por lista exata; o resto exige sessão (API: 401; página: `/entrar`).
   Toda rota e página também confere a sessão por conta própria
   (`contextoDaRequisicao`).
+- **Funções extras** (`src/lib/habilidades/`): telas que começam escondidas
+  (hoje, Fiados). O catálogo diz quais existem e quais estão prontas; as regras
+  de sugestão são funções puras (`regras.ts`, com testes): no máximo uma
+  sugestão por resposta, duas ignoradas seguidas pausam até o fim do dia
+  (Brasília), uma recusa só volta com motivo concreto dentro de 30 dias, a
+  segunda bloqueia por 60 dias, e pedido explícito sempre liga. A cada mensagem
+  o agente recebe um bloco com o estado de cada função. Tabelas
+  `perfil_usuario`, `habilidades_usuario` e `sugestoes_log`, com RLS por dono.
 - **Limites** (`src/lib/rate-limit.ts`, `src/lib/cotas.ts`): por pessoa, não
   por IP. Curtos, em memória (60 mensagens ou áudios e 30 ações a cada 10 min);
   diários, no banco (`MEIVA_LIMITE_MENSAGENS_DIA=200`,
@@ -152,8 +168,10 @@ Regras de interface: corpo de 18px com entrelinha 1.55, áreas de toque de
 fiado não tem sinal, e sim o selo "a receber".
 
 Para ver as telas com dados fictícios em desenvolvimento, rode o dev com
-`MEIVA_DADOS_DEMO=1` (ou um cenário: `varias`, `so-pix`, `sem-entradas`): as
-páginas Resumo e Fiados passam a usar um repositório em memória. Com
+`MEIVA_DADOS_DEMO=1` (ou um cenário: `varias`, `so-pix`, `sem-entradas`, ou
+`novo` para uma conta que acabou de entrar, com as boas-vindas): as páginas e
+as rotas passam a usar repositórios em memória, que valem até reiniciar o
+servidor. Com
 `NODE_ENV=production` ou `VERCEL_ENV=production` a variável é ignorada.
 
 ## Scripts
@@ -198,7 +216,12 @@ src/
 │   ├── layout.tsx                 # fonte, metadados, theme-color e navegação
 │   ├── page.tsx                   # Conversa (chat com o agente)
 │   ├── resumo/page.tsx            # Resumo: caixa, entrou e saiu, fiados, últimas anotações
-│   ├── fiados/page.tsx            # Fiados: quem deve, por pessoa, e Registrar pagamento
+│   ├── extrato/page.tsx           # Extrato completo: filtros na URL, lista por dia, CSV (função extra)
+│   ├── extrato/imprimir/page.tsx  # versão limpa para imprimir ou salvar PDF
+│   ├── api/extrato, api/extrato/csv  # GET: extrato filtrado e planilha
+│   ├── fiados/page.tsx            # Fiados: quem deve, por pessoa, e Registrar pagamento (função extra)
+│   ├── ferramentas/page.tsx       # Mais ferramentas: funções, sugestões, marcos e Sair
+│   ├── api/perfil, api/boas-vindas, api/habilidades/[id], api/sugestoes, api/preferencias
 │   ├── not-found.tsx, error.tsx, global-error.tsx
 │   └── globals.css                # design tokens e base de acessibilidade
 ├── components/
@@ -209,7 +232,9 @@ src/
 └── lib/
     ├── agente/                    # agente, prompt, ferramentas e repositório em memória
     ├── chat/                      # chamadas da API, histórico, categoria e regras da gravação
+    ├── extrato/                   # filtros (URL), agrupamento por dia, paginação, totais e CSV
     ├── dados/                     # repositório das páginas Resumo/Fiados e períodos
+    ├── habilidades/               # funções extras: catálogo, regras de sugestão, boas-vindas, marcos
     ├── interpreter/               # schemas Zod (e o interpretador antigo, ainda não removido)
     ├── lancamentos/               # repository Supabase, saldo, resumo, pessoa e tipos
     ├── llm/openrouter.ts          # cliente OpenAI apontando para o OpenRouter
@@ -217,7 +242,8 @@ src/
     ├── supabase/                  # clientes do servidor e do navegador
     ├── rate-limit.ts
     └── datas.ts, formatacao.ts
-supabase/migrations/               # 0001: tabela lancamentos · 0002: natureza, pessoa e anulado_em
+supabase/migrations/               # 0001: tabela lancamentos · 0002: natureza, pessoa e anulado_em · 0003/0004: contas · 0005: funções extras
+supabase/tests/                    # testes de RLS em SQL (transação com rollback)
 scripts/comparar-modelos.ts, scripts/comparar-transcricao.ts
 tests/                             # Vitest (fixtures/ tem os cenários do agente)
 ```

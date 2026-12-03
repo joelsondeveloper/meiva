@@ -1,3 +1,4 @@
+import { ehLinkDoExtrato, type Cartao } from "@/lib/habilidades/cartao";
 import type { LancamentoSalvo, MensagemChat } from "@/lib/lancamentos/tipos";
 
 /** Uma mensagem do chat (do usuário ou da MEIva). */
@@ -13,6 +14,8 @@ export type Mensagem =
       lancamentos: LancamentoSalvo[];
       /** Ids desfeitos pelo botão "Desfazer". */
       desfeitos: string[];
+      /** Sugestão de função ou lista de funções embaixo do texto. */
+      cartao?: Cartao;
     }
   /**
    * Nota de algo que a pessoa fez pela tela (anulou, restaurou, corrigiu).
@@ -71,6 +74,19 @@ function ehLancamento(v: unknown): boolean {
   );
 }
 
+function ehCartao(v: unknown): v is Cartao {
+  if (!ehObjeto(v)) return false;
+  if (v.tipo === "sugestao") {
+    return ehTexto(v.habilidade) && ehTexto(v.nome) && ehTexto(v.frase) && (v.resposta === null || v.resposta === "aceitou" || v.resposta === "recusou");
+  }
+  if (v.tipo === "link") return ehLinkDoExtrato(v.href) && ehTexto(v.rotulo);
+  return (
+    v.tipo === "habilidades" &&
+    Array.isArray(v.itens) &&
+    v.itens.every((i) => ehObjeto(i) && ehTexto(i.id) && ehTexto(i.nome) && ehTexto(i.frase) && typeof i.ligada === "boolean")
+  );
+}
+
 function ehMensagem(v: unknown): v is Mensagem {
   if (!ehObjeto(v) || !ehTexto(v.id)) return false;
   if (v.autor === "usuario") return ehTexto(v.texto);
@@ -82,7 +98,8 @@ function ehMensagem(v: unknown): v is Mensagem {
     Array.isArray(v.desfeitos) &&
     v.desfeitos.every(ehTexto) &&
     Array.isArray(v.lancamentos) &&
-    v.lancamentos.every(ehLancamento)
+    v.lancamentos.every(ehLancamento) &&
+    (v.cartao === undefined || ehCartao(v.cartao))
   );
 }
 
@@ -174,3 +191,25 @@ export function limparConversa(): void {
   }
   avisar();
 }
+
+/** Atualiza o cartão de uma mensagem (resposta da pessoa, função ligada/desligada). */
+export const atualizarCartao = (mensagemId: string, mudar: (c: Cartao) => Cartao) =>
+  atualizarConversa((atual) =>
+    atual.map((m) =>
+      m.id === mensagemId && m.autor === "meiva" && m.tipo === "resposta" && m.cartao ? { ...m, cartao: mudar(m.cartao) } : m,
+    ),
+  );
+
+/** Marca como respondidas as sugestões ainda abertas desta função (a pessoa respondeu em texto ou voz). */
+export const marcarSugestoesRespondidas = (habilidade: string, aceitou: boolean) =>
+  atualizarConversa((atual) =>
+    atual.map((m) =>
+      m.autor === "meiva" &&
+      m.tipo === "resposta" &&
+      m.cartao?.tipo === "sugestao" &&
+      m.cartao.habilidade === habilidade &&
+      m.cartao.resposta === null
+        ? { ...m, cartao: { ...m.cartao, resposta: aceitou ? "aceitou" : "recusou" } }
+        : m,
+    ),
+  );

@@ -11,6 +11,11 @@ import {
 import { normalizarPessoa, pessoaCasa } from "@/lib/lancamentos/pessoa";
 import { calcularAReceber, calcularSaldo, type DevedorResumo } from "@/lib/lancamentos/saldo";
 import type { LancamentoSalvo, RepositorioLancamentos } from "@/lib/lancamentos/tipos";
+import type { Cartao } from "@/lib/habilidades/cartao";
+import { habilidade, habilidadesProntas, type IdHabilidade } from "@/lib/habilidades/catalogo";
+import type { ServicoHabilidades } from "@/lib/habilidades/servico";
+import { agruparPorDia, listarFiltrados, somarTotais } from "@/lib/extrato/extrato";
+import { linkDoExtrato, MAX_BUSCA, periodoDoIntervalo } from "@/lib/extrato/filtros";
 
 /**
  * Ferramentas do agente. Cada uma tem um schema Zod para os argumentos e roda
@@ -25,6 +30,17 @@ export type ContextoFerramentas = {
   repo: RepositorioLancamentos;
   /** "Hoje" no fuso de Brasília (YYYY-MM-DD). Datas futuras são recusadas. */
   hoje: string;
+  /**
+   * Habilidades da conta logada. Ausente (testes antigos, comparador de
+   * modelos): as ferramentas de habilidade respondem que não estão disponíveis.
+   */
+  habilidades?: ContextoHabilidades;
+};
+
+/** Estado de UMA resposta do agente (para "no máximo 1 sugestão por resposta"). */
+export type ContextoHabilidades = {
+  servico: ServicoHabilidades;
+  resposta: { sugeriu: boolean };
 };
 
 /** O que a ferramenta mudou no banco (o agente usa para montar lancamentosCriados). */
@@ -32,6 +48,12 @@ export type Efeitos = {
   criados?: LancamentoSalvo[];
   anulado?: LancamentoSalvo;
   corrigido?: LancamentoSalvo;
+  /** Cartão para a tela mostrar embaixo da resposta. */
+  cartao?: Cartao;
+  /** Alguma habilidade ligou ou desligou (a tela atualiza as abas). */
+  habilidadesMudaram?: boolean;
+  /** A pessoa respondeu em texto/voz a uma sugestão (a tela marca o cartão). */
+  respondida?: { habilidade: IdHabilidade; aceitou: boolean };
 };
 
 export type ExecucaoFerramenta = {
@@ -243,6 +265,62 @@ export async function listarUltimos(
   return { resultado: { lancamentos: ultimos.map(paraIA) }, efeitos: {} };
 }
 
+// --- consultar_movimentacoes -------------------------------------------------
+
+/** Até quantas movimentações voltam para a IA (o resto ela vê só nos totais e no link). */
+export const MAX_ITENS_CONSULTA = 15;
+
+export const ConsultarMovimentacoesArgs = z
+  .object({
+    de: Data,
+    ate: Data,
+    tipo: z.enum(["tudo", "entrou", "saiu"]).default("tudo"),
+    formas: z.array(z.enum(["pix", "dinheiro", "cartao", "fiado", "sem_forma"])).max(5).default([]),
+    busca: z.string().trim().max(MAX_BUSCA).default(""),
+  })
+  .refine((a) => a.de <= a.ate, { message: "de precisa ser menor ou igual a ate." });
+
+/**
+ * Lista as movimentações de um período com filtros (tipo, forma, palavra),
+ * com os totais. Se o Extrato completo estiver ligado, a tela ganha um botão
+ * para o /extrato com os mesmos filtros.
+ */
+export async function consultarMovimentacoes(
+  args: z.infer<typeof ConsultarMovimentacoesArgs>,
+  { repo, hoje, habilidades }: ContextoFerramentas,
+): Promise<ExecucaoFerramenta> {
+  const filtros = { periodo: periodoDoIntervalo(args.de, args.ate, hoje), ...args, formas: [...new Set(args.formas)] };
+  const todas = await listarFiltrados(repo, filtros);
+  const validas = todas.filter((l) => !l.anulado_em);
+  const totais = somarTotais(validas);
+  const itens = agruparPorDia(validas)
+    .flatMap((d) => d.lancamentos)
+    .slice(0, MAX_ITENS_CONSULTA);
+
+  const extratoLigado = habilidades ? await habilidades.servico.ligada("extrato_completo") : false;
+  const link = linkDoExtrato(filtros);
+  return {
+    resultado: {
+      de: args.de,
+      ate: args.ate,
+      totais: {
+        entrou_centavos: totais.entrou,
+        saiu_centavos: totais.saiu,
+        saldo_centavos: totais.saldo,
+        vendido_fiado_centavos: totais.fiado,
+        quantidade: totais.quantidade,
+      },
+      movimentacoes: itens.map(paraIA),
+      mais_antigas_fora_da_lista: Math.max(0, validas.length - itens.length),
+      extrato_ligado: extratoLigado,
+      ...(extratoLigado
+        ? { botao_na_tela: "A tela mostra um botão para abrir o extrato com estes filtros. Diga que é só tocar nele." }
+        : {}),
+    },
+    efeitos: extratoLigado ? { cartao: { tipo: "link", href: link, rotulo: "Ver no extrato" } } : {},
+  };
+}
+
 // --- desfazer_lancamento -----------------------------------------------------
 
 export const DesfazerArgs = z.object({ id: Id });
@@ -295,6 +373,135 @@ export async function corrigirLancamento(
   };
 }
 
+// --- habilidades -------------------------------------------------------------
+
+/** Só as prontas: a IA nem vê o id das que ainda não existem. */
+const IdsProntos = () => {
+  const ids = habilidadesProntas().map((h) => h.id) as [IdHabilidade, ...IdHabilidade[]];
+  return z.enum(ids);
+};
+
+function habilidadesDo(ctx: ContextoFerramentas): ContextoHabilidades {
+  if (!ctx.habilidades) throw new ErroFerramenta("As funções extras não estão disponíveis agora. Não fale delas.");
+  return ctx.habilidades;
+}
+
+export const SugerirArgs = z.object({
+  habilidade: IdsProntos(),
+  motivo: z.string().trim().min(5).max(300),
+});
+
+export async function sugerirHabilidade(
+  args: z.infer<typeof SugerirArgs>,
+  ctx: ContextoFerramentas,
+): Promise<ExecucaoFerramenta> {
+  const h = habilidadesDo(ctx);
+  const r = await h.servico.sugerir(args.habilidade, args.motivo, h.resposta.sugeriu);
+  if (!r.ok) {
+    return { resultado: { sugerido: false, motivo: r.motivo, instrucao: "Não sugira. Responda só o que a pessoa pediu." }, efeitos: {} };
+  }
+  h.resposta.sugeriu = true;
+  const info = habilidade(args.habilidade);
+  return {
+    resultado: {
+      sugerido: true,
+      instrucao:
+        "A tela vai mostrar os botões Sim, quero e Agora não embaixo da sua resposta. Escreva UMA frase curta que cite o fato da conversa que motiva a sugestão. Não ligue nada e não insista.",
+    },
+    efeitos: {
+      cartao: { tipo: "sugestao", habilidade: info.id, nome: info.nome, frase: info.frase, resposta: null },
+    },
+  };
+}
+
+export const ResponderSugestaoArgs = z.object({ habilidade: IdsProntos(), aceitou: z.boolean() });
+
+export async function responderSugestao(
+  args: z.infer<typeof ResponderSugestaoArgs>,
+  ctx: ContextoFerramentas,
+): Promise<ExecucaoFerramenta> {
+  const h = habilidadesDo(ctx);
+  const r = await h.servico.responder(args.habilidade, args.aceitou);
+  const info = habilidade(args.habilidade);
+  return {
+    resultado: args.aceitou
+      ? { ligada: r.ligada, onde: info.ondeAparece, instrucao: `Diga em uma frase que ligou ${info.nomeComArtigo} e onde aparece.` }
+      : { ligada: r.ligada, instrucao: "Aceite em uma frase, sem insistir, e siga a conversa." },
+    efeitos: { habilidadesMudaram: args.aceitou, respondida: { habilidade: args.habilidade, aceitou: args.aceitou } },
+  };
+}
+
+export const LigarArgs = z.object({ habilidade: IdsProntos() });
+
+export async function ligarHabilidade(
+  args: z.infer<typeof LigarArgs>,
+  ctx: ContextoFerramentas,
+): Promise<ExecucaoFerramenta> {
+  const h = habilidadesDo(ctx);
+  const r = await h.servico.ligar(args.habilidade, "pedido");
+  const info = habilidade(args.habilidade);
+  return {
+    resultado: { ligada: true, ja_estava: r.jaEstava, onde: info.ondeAparece },
+    efeitos: { habilidadesMudaram: !r.jaEstava },
+  };
+}
+
+export const DesligarArgs = z.object({
+  habilidade: IdsProntos(),
+  /** true só depois que a pessoa disse sim à pergunta de confirmação. */
+  confirmado: z.boolean(),
+});
+
+export async function desligarHabilidade(
+  args: z.infer<typeof DesligarArgs>,
+  ctx: ContextoFerramentas,
+): Promise<ExecucaoFerramenta> {
+  const h = habilidadesDo(ctx);
+  const info = habilidade(args.habilidade);
+  if (!args.confirmado) {
+    return {
+      resultado: {
+        desligada: false,
+        pergunte: `Vou esconder ${info.nomeComArtigo}. Os registros ficam guardados. Confirma?`,
+        instrucao: "Faça exatamente esta pergunta e espere a resposta. Só chame de novo com confirmado true se a pessoa disser sim.",
+      },
+      efeitos: {},
+    };
+  }
+  const r = await h.servico.desligar(args.habilidade);
+  return {
+    resultado: { desligada: true, ja_estava: r.jaEstava, lembrete: "Os registros continuam guardados; dá para ligar de novo no menu Mais." },
+    efeitos: { habilidadesMudaram: !r.jaEstava },
+  };
+}
+
+export const SemArgs = z.object({});
+
+export async function pararSugestoes(_args: unknown, ctx: ContextoFerramentas): Promise<ExecucaoFerramenta> {
+  await habilidadesDo(ctx).servico.definirSugestoes(false);
+  return {
+    resultado: { sugestoes_ligadas: false, instrucao: "Confirme em uma frase. Diga que dá para religar no menu Mais ou pedindo." },
+    efeitos: {},
+  };
+}
+
+export async function voltarSugestoes(_args: unknown, ctx: ContextoFerramentas): Promise<ExecucaoFerramenta> {
+  await habilidadesDo(ctx).servico.definirSugestoes(true);
+  return { resultado: { sugestoes_ligadas: true }, efeitos: {} };
+}
+
+export async function mostrarHabilidades(_args: unknown, ctx: ContextoFerramentas): Promise<ExecucaoFerramenta> {
+  const itens = await habilidadesDo(ctx).servico.itensDoCartao();
+  return {
+    resultado: {
+      mostrado: true,
+      instrucao: "A tela mostra um cartão com todas as funções e o botão Ligar/Desligar de cada uma. Diga isso em uma frase; não liste tudo de novo.",
+      funcoes: itens.map((i) => ({ nome: i.nome, ligada: i.ligada })),
+    },
+    efeitos: { cartao: { tipo: "habilidades", itens } },
+  };
+}
+
 // --- catálogo ----------------------------------------------------------------
 
 type Ferramenta = {
@@ -322,6 +529,12 @@ export const FERRAMENTAS = {
     args: ConsultarResumoArgs,
     executar: consultarResumo,
   },
+  consultar_movimentacoes: {
+    descricao:
+      "Lista as movimentações de um período (inclusive) com filtros opcionais: tipo (entrou/saiu), formas de pagamento e uma palavra (descrição ou pessoa). Devolve os totais e até 15 movimentações, mais novas primeiro. Use para 'o que eu gastei no Pix esta semana?', 'quando vendi bolo de cenoura?'. Se o Extrato completo estiver ligado, a tela mostra um botão para abrir o extrato filtrado.",
+    args: ConsultarMovimentacoesArgs,
+    executar: consultarMovimentacoes,
+  },
   listar_ultimos: {
     descricao: "Lista os últimos lançamentos (mais recentes primeiro, até 10), com id.",
     args: ListarUltimosArgs,
@@ -336,6 +549,45 @@ export const FERRAMENTAS = {
     descricao: "Corrige campos de um lançamento pelo id (valor, descrição, forma, data ou pessoa).",
     args: CorrigirArgs,
     executar: corrigirLancamento,
+  },
+  sugerir_habilidade: {
+    descricao:
+      "Oferece ligar uma função extra que ajudaria AGORA, pelo contexto da conversa. Use só depois de concluir o que a pessoa pediu. O servidor pode recusar (e devolve o motivo). Nunca liga sozinha: a pessoa responde nos botões.",
+    args: SugerirArgs,
+    executar: sugerirHabilidade,
+  },
+  responder_sugestao: {
+    descricao:
+      "Registra a resposta da pessoa, em texto ou voz, a uma sugestão sua (\"pode ligar\" = aceitou true; \"não precisa\" = false).",
+    args: ResponderSugestaoArgs,
+    executar: responderSugestao,
+  },
+  ligar_habilidade: {
+    descricao: "Liga uma função extra porque a PESSOA PEDIU (\"liga o fiado\"). Vale em qualquer estado, mesmo recusada antes.",
+    args: LigarArgs,
+    executar: ligarHabilidade,
+  },
+  desligar_habilidade: {
+    descricao:
+      "Esconde uma função extra a pedido da pessoa. Primeiro chame com confirmado false (devolve a pergunta); só depois do sim, com confirmado true. Os dados não são apagados.",
+    args: DesligarArgs,
+    executar: desligarHabilidade,
+  },
+  parar_sugestoes: {
+    descricao: "A pessoa pediu para parar de receber sugestões (\"para de me sugerir coisas\").",
+    args: SemArgs,
+    executar: pararSugestoes,
+  },
+  voltar_sugestoes: {
+    descricao: "A pessoa pediu para voltar a receber sugestões.",
+    args: SemArgs,
+    executar: voltarSugestoes,
+  },
+  mostrar_habilidades: {
+    descricao:
+      "Mostra no chat um cartão com TODAS as funções extras e o botão Ligar/Desligar. Use quando a pessoa quer conhecer ou configurar o app (\"o que mais você faz?\"). Não é sugestão: vale mesmo com sugestões desligadas.",
+    args: SemArgs,
+    executar: mostrarHabilidades,
   },
 } satisfies Record<string, Ferramenta>;
 

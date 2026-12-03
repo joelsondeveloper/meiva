@@ -3,7 +3,12 @@ import { hojeBR } from "@/lib/datas";
 import { SYSTEM_PROMPT_AGENTE } from "./prompt";
 import type { LancamentoSalvo, MensagemChat, RepositorioLancamentos } from "@/lib/lancamentos/tipos";
 import { getOpenRouterClient, getOpenRouterModel } from "@/lib/llm/openrouter";
-import { DEFINICOES_FERRAMENTAS, executarFerramenta } from "./ferramentas";
+import { DEFINICOES_FERRAMENTAS, executarFerramenta, type ContextoHabilidades } from "./ferramentas";
+import { primeiroNome } from "@/lib/habilidades/boas-vindas";
+import type { Cartao } from "@/lib/habilidades/cartao";
+import type { IdHabilidade } from "@/lib/habilidades/catalogo";
+import type { ServicoHabilidades } from "@/lib/habilidades/servico";
+import type { Perfil } from "@/lib/habilidades/tipos";
 
 /**
  * Agente com function calling: a IA conversa e chama as ferramentas de
@@ -36,6 +41,11 @@ export type EntradaAgente = {
   repositorio: RepositorioLancamentos;
   /** Padrão: cliente OpenRouter. Testes injetam um falso. */
   client?: Pick<OpenAI, "chat">;
+  /**
+   * Habilidades da conta logada (estado injetado no prompt a cada mensagem e
+   * ferramentas de sugerir/ligar). Sem ele, o agente só cuida do caixa.
+   */
+  habilidades?: ServicoHabilidades;
 };
 
 export type SaidaAgente = {
@@ -43,6 +53,12 @@ export type SaidaAgente = {
   /** Criados nesta requisição e ainda válidos (sem os desfeitos; com as correções). */
   lancamentosCriados: LancamentoSalvo[];
   chamadas: ChamadaFerramenta[];
+  /** Cartão para mostrar embaixo da resposta (sugestão ou lista de funções). */
+  cartao?: Cartao | null;
+  /** Alguma habilidade ligou ou desligou: a tela atualiza as abas. */
+  habilidadesMudaram?: boolean;
+  /** Sugestões respondidas em texto/voz nesta mensagem (a tela marca o cartão). */
+  respondidas?: { habilidade: IdHabilidade; aceitou: boolean }[];
 };
 
 /**
@@ -65,8 +81,19 @@ const RESPOSTA_SEM_TEXTO =
   "Não consegui concluir agora. Pode repetir o que aconteceu no caixa com o valor e a forma de pagamento?";
 
 /** Contexto que muda a cada requisição (o SYSTEM_PROMPT_AGENTE fica fixo, bom para cache). */
-export function mensagemDeContexto(dataReferencia: string): string {
-  return `Data de referência (hoje): ${dataReferencia}. Valores sempre em centavos nas ferramentas.`;
+export function mensagemDeContexto(
+  dataReferencia: string,
+  habilidades?: { bloco: string; perfil: Perfil },
+): string {
+  const base = `Data de referência (hoje): ${dataReferencia}. Valores sempre em centavos nas ferramentas.`;
+  if (!habilidades) return base;
+  const { perfil, bloco } = habilidades;
+  const nome = primeiroNome(perfil.nome);
+  const quem = [
+    nome ? `A pessoa se chama ${nome} (use o primeiro nome de vez em quando, quando for natural; não em toda frase).` : null,
+    perfil.segmento ? `Ela vende: ${perfil.segmento}.` : null,
+  ].filter(Boolean);
+  return [base, ...quem, "", bloco].join("\n");
 }
 
 function lerArgs(json: string): unknown {
@@ -96,11 +123,18 @@ async function loop(
   const client = entrada.client ?? getOpenRouterClient();
   const model = entrada.model ?? getOpenRouterModel();
   const hoje = entrada.dataReferencia ?? hojeBR();
-  const ctx = { repo: entrada.repositorio, hoje };
+  const habilidades: ContextoHabilidades | undefined = entrada.habilidades
+    ? { servico: entrada.habilidades, resposta: { sugeriu: false } }
+    : undefined;
+  const ctx = { repo: entrada.repositorio, hoje, habilidades };
+  const estadoHabilidades = entrada.habilidades ? await entrada.habilidades.contextoParaAgente() : undefined;
+  let cartao: Cartao | null = null;
+  let habilidadesMudaram = false;
+  const respondidas: NonNullable<SaidaAgente["respondidas"]> = [];
 
   const mensagens: Mensagem[] = [
     { role: "system", content: SYSTEM_PROMPT_AGENTE },
-    { role: "system", content: mensagemDeContexto(hoje) },
+    { role: "system", content: mensagemDeContexto(hoje, estadoHabilidades) },
     ...entrada.mensagens.slice(-MAX_MENSAGENS).map((m) => ({ role: m.role, content: m.content })),
   ];
 
@@ -108,6 +142,9 @@ async function loop(
     resposta,
     lancamentosCriados: [...criados.values()],
     chamadas,
+    cartao,
+    habilidadesMudaram,
+    respondidas,
   });
 
   for (let iteracao = 1; iteracao <= MAX_ITERACOES; iteracao++) {
@@ -145,6 +182,10 @@ async function loop(
       if (efeitos.corrigido && criados.has(efeitos.corrigido.id)) {
         criados.set(efeitos.corrigido.id, efeitos.corrigido);
       }
+      // Um cartão por resposta. O link do extrato é o menos importante: não tira uma sugestão nem a lista de funções.
+      if (efeitos.cartao && (cartao === null || efeitos.cartao.tipo !== "link")) cartao = efeitos.cartao;
+      if (efeitos.habilidadesMudaram) habilidadesMudaram = true;
+      if (efeitos.respondida) respondidas.push(efeitos.respondida);
 
       mensagens.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(resultado) });
     }

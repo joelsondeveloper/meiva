@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Suspense,
   useEffect,
@@ -17,15 +17,20 @@ import { Marca } from "@/components/marca";
 import { Valor } from "@/components/valor";
 import {
   buscarDia,
+  buscarPerfil,
   corrigirLancamento,
   desfazerLancamento,
   enviarMensagens,
+  responderBoasVindas,
+  responderSugestao,
   restaurarLancamento,
+  salvarPreferencias,
   textoDoErro,
 } from "@/lib/chat/api";
 import {
   adicionarMensagem as adicionar,
   assinarConversa,
+  atualizarCartao,
   atualizarConversa,
   conversaNoServidor,
   ehNota,
@@ -33,14 +38,27 @@ import {
   lerConversa,
   limparConversa,
   marcarDesfeito,
+  marcarSugestoesRespondidas,
   novoId,
 } from "@/lib/chat/conversa";
+import {
+  lerRespostaFiado,
+  mostrarBoasVindas,
+  ROTEIRO,
+  type EntradaBoasVindas,
+  type RespostaFiado,
+} from "@/lib/habilidades/boas-vindas";
+import { habilidade } from "@/lib/habilidades/catalogo";
+import type { Visao } from "@/lib/habilidades/servico";
+import { PERFIL_NOVO } from "@/lib/habilidades/tipos";
 import { formatarCentavos } from "@/lib/formatacao";
 import type { Correcao } from "@/lib/lancamentos/acoes";
 import type { ResumoCaixa } from "@/lib/lancamentos/saldo";
 import type { LancamentoSalvo } from "@/lib/lancamentos/tipos";
 import { AvisoDesfazer, type Aviso } from "./aviso-desfazer";
 import { BoasVindas } from "./boas-vindas";
+import { CartaoMarcos } from "./cartoes";
+import { RoteiroBoasVindas } from "./roteiro-boas-vindas";
 import { ExtratoHoje } from "./extrato-hoje";
 import { FolhaAcoes } from "./folha-acoes";
 import { juntarAoCampo } from "@/lib/chat/audio";
@@ -51,6 +69,13 @@ import { PainelCaixa } from "./painel-caixa";
 const MAX_CARACTERES = 500;
 /** O contador só aparece perto do limite, para não poluir a tela. */
 const MOSTRAR_CONTADOR_A_PARTIR_DE = 400;
+
+/** Se o perfil não puder ser lido: o app segue como antes (sem boas-vindas nem marcos). */
+const VISAO_SEM_PERFIL: Visao = {
+  perfil: { ...PERFIL_NOVO, boas_vindas_concluida_em: "1970-01-01T00:00:00.000Z", boas_vindas_passo: 5, marcos: { escondido: true } },
+  habilidades: [],
+  legado: true,
+};
 
 export function Chat() {
   // Conversa vem do sessionStorage (vazia no servidor e na hidratação).
@@ -66,6 +91,14 @@ export function Chat() {
   /** Linha cuja folha de ações está aberta. */
   const [escolhido, setEscolhido] = useState<LancamentoSalvo | null>(null);
   const [aviso, setAviso] = useState<Aviso | null>(null);
+  /** Perfil e funções da pessoa (null enquanto carrega). */
+  const [visao, setVisao] = useState<Visao | null>(null);
+  /** Boas-vindas na tela nesta visita (ficam até recarregar, mesmo depois de concluídas: nada some de repente). */
+  const [roteiroNaTela, setRoteiroNaTela] = useState(false);
+  const [respostaFiado, setRespostaFiado] = useState<RespostaFiado | null>(null);
+  const [erroRoteiro, setErroRoteiro] = useState<string | null>(null);
+  const [respondendoRoteiro, setRespondendoRoteiro] = useState(false);
+  const router = useRouter();
 
   const campoRef = useRef<HTMLTextAreaElement>(null);
   const fimRef = useRef<HTMLDivElement>(null);
@@ -119,6 +152,123 @@ export function Chat() {
     };
   }, []);
 
+  useEffect(() => {
+    let ativo = true;
+    buscarPerfil().then(
+      (v) => {
+        if (!ativo) return;
+        setVisao(v);
+        if (mostrarBoasVindas(v.perfil)) setRoteiroNaTela(true);
+      },
+      () => {
+        if (ativo) setVisao(VISAO_SEM_PERFIL);
+      },
+    );
+    return () => {
+      ativo = false;
+    };
+  }, []);
+
+  async function recarregarVisao() {
+    try {
+      setVisao(await buscarPerfil());
+    } catch {
+      // Fica a visão que já estava na tela.
+    }
+  }
+
+  const concluida = visao !== null && !mostrarBoasVindas(visao.perfil);
+  /** Passo das boas-vindas em andamento (null = sem boas-vindas). */
+  const passoRoteiro = roteiroNaTela && visao && !concluida ? visao.perfil.boas_vindas_passo : null;
+  /** Nos passos 1 a 4 o campo responde ao roteiro; no 5 já é a conversa com o agente. */
+  const campoNoRoteiro = passoRoteiro !== null && passoRoteiro < 5;
+
+  // Nos passos de nome e de "o que você vende", o campo já fica pronto para escrever.
+  useEffect(() => {
+    if (passoRoteiro === 2 || passoRoteiro === 3) campoRef.current?.focus();
+  }, [passoRoteiro]);
+
+  async function responderRoteiro(entrada: EntradaBoasVindas): Promise<boolean> {
+    setRespondendoRoteiro(true);
+    setErroRoteiro(null);
+    try {
+      const v = await responderBoasVindas(entrada);
+      setVisao(v);
+      if (entrada.acao === "pular") setRoteiroNaTela(false);
+      if (entrada.acao === "fiado") {
+        setRespostaFiado(entrada.resposta);
+        // A aba Fiados aparece na barra.
+        if (entrada.resposta !== "nao") router.refresh();
+      }
+      return true;
+    } catch (e) {
+      setErroRoteiro(textoDoErro(e));
+      return false;
+    } finally {
+      setRespondendoRoteiro(false);
+    }
+  }
+
+  /** O que a pessoa escreveu (ou falou) num passo das boas-vindas. */
+  async function enviarNoRoteiro(frase: string) {
+    let entrada: EntradaBoasVindas;
+    if (passoRoteiro === 1) entrada = { acao: "entendi" };
+    else if (passoRoteiro === 2) entrada = { acao: "nome", nome: frase };
+    else if (passoRoteiro === 3) entrada = { acao: "segmento", segmento: frase };
+    else {
+      const resposta = lerRespostaFiado(frase);
+      if (!resposta) {
+        setErroRoteiro(ROTEIRO.naoEntendiFiado);
+        return;
+      }
+      entrada = { acao: "fiado", resposta };
+    }
+    if (await responderRoteiro(entrada)) setTexto("");
+  }
+
+  /** [Sim, quero] / [Agora não] do cartão de sugestão. */
+  async function responderCartao(mensagemId: string, aceitou: boolean) {
+    const m = mensagens.find((x) => x.id === mensagemId);
+    if (!m || m.autor !== "meiva" || m.tipo !== "resposta" || m.cartao?.tipo !== "sugestao") return;
+    const h = habilidade(m.cartao.habilidade);
+    try {
+      setVisao(await responderSugestao(h.id, aceitou));
+      atualizarCartao(mensagemId, (c) => ({ ...c, resposta: aceitou ? "aceitou" : "recusou" }) as typeof c);
+      anotarNota(aceitou ? `A pessoa tocou em "Sim, quero": ${h.nomeComArtigo} foram ligados.` : `A pessoa tocou em "Agora não" para ${h.nomeComArtigo}.`);
+      adicionar({
+        id: novoId(),
+        autor: "meiva",
+        tipo: "resposta",
+        texto: aceitou
+          ? `Pronto, liguei ${h.nomeComArtigo}.${h.aba ? ` A aba ${h.aba.rotulo} já está na barra.` : ` Está ${h.ondeAparece}.`}`
+          : "Tudo bem! Se precisar, é só me pedir.",
+        lancamentos: [],
+        desfeitos: [],
+      });
+      if (aceitou) router.refresh();
+    } catch (err) {
+      setAviso({ id: novoId(), texto: textoDoErro(err) });
+    }
+  }
+
+  /** Ligar/Desligar no cartão de funções ("o que mais você faz?"). */
+  function funcoesMudaram(mensagemId: string, v: Visao) {
+    setVisao(v);
+    atualizarCartao(mensagemId, (c) =>
+      c.tipo === "habilidades"
+        ? { ...c, itens: c.itens.map((i) => ({ ...i, ligada: v.habilidades.find((h) => h.id === i.id)?.ligada ?? i.ligada })) }
+        : c,
+    );
+    const ligadas = v.habilidades.filter((h) => h.ligada).map((h) => h.nome);
+    anotarNota(`Pela tela, a pessoa mudou as funções. Ligadas agora: ${ligadas.length ? ligadas.join(", ") : "nenhuma"}.`);
+    router.refresh();
+  }
+
+  function esconderMarcos() {
+    setVisao((v) => (v ? { ...v, perfil: { ...v.perfil, marcos: { ...v.perfil.marcos, escondido: true } } } : v));
+    salvarPreferencias({ marcosEscondidos: true }).catch(() => undefined);
+  }
+
   // Mantém a última mensagem (ou o "Anotando…") à vista. Usa o id da última
   // mensagem, e não o tamanho da lista: com o limite de 10, o tamanho para de mudar.
   // O resumo chegando aumenta o último comprovante ("Caixa de hoje agora"): rola de novo nessa hora.
@@ -126,7 +276,7 @@ export function Chat() {
   const temResumo = resumo !== null;
   useEffect(() => {
     fimRef.current?.scrollIntoView({ block: "end" });
-  }, [ultimaId, anotando, temResumo, dia?.length]);
+  }, [ultimaId, anotando, temResumo, dia?.length, passoRoteiro]);
 
   function preencher(frase: string) {
     setTexto(frase);
@@ -150,7 +300,7 @@ export function Chat() {
   const statusNoCampo = gravacao.fase === "gravando" || gravacao.fase === "transcrevendo";
   const acao = acaoDoBotao(gravacao.fase, texto);
   const ocupado =
-    gravacao.fase === "pedindo" || gravacao.fase === "transcrevendo" || (acao === "enviar" && anotando);
+    gravacao.fase === "pedindo" || gravacao.fase === "transcrevendo" || (acao === "enviar" && (anotando || respondendoRoteiro));
 
   // Cresce com o texto, de 1 até 4 linhas (o teto está no CSS); depois rola por dentro.
   // Feito à mão porque o field-sizing ainda não existe no Safari e no Firefox.
@@ -164,6 +314,10 @@ export function Chat() {
   async function enviar(e?: FormEvent<HTMLFormElement>) {
     e?.preventDefault();
     const frase = texto.trim();
+    if (campoNoRoteiro) {
+      if (frase && !respondendoRoteiro && !gravandoOuTranscrevendo) await enviarNoRoteiro(frase);
+      return;
+    }
     if (!frase || anotando || gravandoOuTranscrevendo) return;
     gravacao.limparErro();
 
@@ -180,7 +334,16 @@ export function Chat() {
         texto: res.resposta,
         lancamentos: res.lancamentosCriados,
         desfeitos: [],
+        ...(res.cartao ? { cartao: res.cartao } : {}),
       });
+      for (const r of res.respondidas ?? []) marcarSugestoesRespondidas(r.habilidade, r.aceitou);
+      if (res.habilidadesMudaram) router.refresh();
+      // Boas-vindas em andamento ou função ligada/desligada: perfil de novo. Senão, só os marcos.
+      if (res.habilidadesMudaram || (visao && !concluida)) void recarregarVisao();
+      else if (res.marcos) {
+        const marcos = res.marcos;
+        setVisao((v) => (v ? { ...v, perfil: { ...v.perfil, marcos } } : v));
+      }
       mostrarResumo(res.resumo);
       // O agente pode ter anotado, desfeito ou corrigido: o extrato vem de novo do servidor.
       void recarregarResumo();
@@ -290,7 +453,10 @@ export function Chat() {
   const visiveis = mensagens.filter((m) => !ehNota(m));
   const temDia = dia !== null && dia.length > 0;
   // Sem nada anotado hoje e sem conversa: boas-vindas com os exemplos. Enquanto o dia carrega, nada pisca.
-  const vazio = visiveis.length === 0 && !anotando && dia !== null && !temDia;
+  const vazio = visiveis.length === 0 && !anotando && dia !== null && !temDia && visao !== null && !roteiroNaTela;
+  const mostrarMarcos = visao !== null && !visao.legado && concluida && !visao.perfil.marcos.escondido;
+  const fiadoLigado = visao?.habilidades.find((h) => h.id === "fiado")?.ligada ?? false;
+  const placeholder = passoRoteiro === 2 ? "Escreva seu nome…" : passoRoteiro === 3 ? "Escreva o que você vende…" : "Escreva aqui…";
   /** Estado de cada lançamento de hoje (anulado ou não), para o comprovante acompanhar o extrato. */
   const anuladoNoDia = new Map((dia ?? []).map((l) => [l.id, Boolean(l.anulado_em)]));
   // Só o comprovante mais recente mostra "Caixa de hoje agora" (os antigos ficariam desatualizados).
@@ -330,6 +496,20 @@ export function Chat() {
         </header>
 
         <main className="flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6 lg:px-8">
+          {mostrarMarcos && <CartaoMarcos marcos={visao.perfil.marcos} onEsconder={esconderMarcos} />}
+          {roteiroNaTela && visao && (
+            <div className={temDia || visiveis.length > 0 ? "pb-5" : ""}>
+              <RoteiroBoasVindas
+                perfil={visao.perfil}
+                fiadoLigado={fiadoLigado}
+                respostaFiado={respostaFiado}
+                ocupado={respondendoRoteiro}
+                erro={erroRoteiro}
+                onResponder={(entrada) => void responderRoteiro(entrada)}
+                onExemplo={preencher}
+              />
+            </div>
+          )}
           {vazio && <BoasVindas onEscolher={preencher} />}
           {temDia && (
             <ExtratoHoje
@@ -354,6 +534,8 @@ export function Chat() {
                       onDesfazer={desfazer}
                       anuladoNoDia={anuladoNoDia}
                       caixaAgora={m.id === ultimoComprovanteId ? (resumo?.dia.saldo ?? null) : null}
+                      onResponderSugestao={responderCartao}
+                      onFuncoesMudaram={funcoesMudaram}
                     />
                   </li>
                 ))}
@@ -406,13 +588,14 @@ export function Chat() {
                 onChange={(e) => {
                   setTexto(e.target.value);
                   if (gravacao.erro) gravacao.limparErro();
+                  if (erroRoteiro) setErroRoteiro(null);
                 }}
                 onKeyDown={aoTeclar}
                 maxLength={MAX_CARACTERES}
                 rows={1}
                 enterKeyHint="enter"
                 autoComplete="off"
-                placeholder="Escreva aqui…"
+                placeholder={placeholder}
                 className="block max-h-[calc(3lh+3rem)] min-h-12 w-full resize-none overflow-y-auto rounded-[1.5rem] border border-borda-forte bg-fundo px-4 py-[calc((3rem-1lh-2px)/2)] text-base leading-normal text-texto placeholder:text-texto-suave"
               />
             </div>

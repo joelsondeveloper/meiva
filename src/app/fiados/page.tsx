@@ -3,13 +3,14 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { CobrarWhatsApp } from "@/components/fiados/cobrar-whatsapp";
+import { HabilidadeDesligada } from "@/components/habilidades/habilidade-desligada";
 import { IconeAvancar, IconeVoltar } from "@/components/icones";
 import { LinhaLancamento } from "@/components/lancamento/linha";
 import { BotaoPrincipal, BotaoSecundario, Carregando, Pagina, Vazio } from "@/components/pagina";
 import { Valor } from "@/components/valor";
 import { dataPorExtenso } from "@/lib/dados/periodo";
 import { hojeBR } from "@/lib/datas";
-import { repositorioDaPagina } from "@/lib/auth/pagina";
+import { contextoDaPagina } from "@/lib/auth/pagina";
 import { normalizarPessoa } from "@/lib/lancamentos/pessoa";
 import { calcularAReceber, type DevedorResumo } from "@/lib/lancamentos/saldo";
 import type { LancamentoSalvo } from "@/lib/lancamentos/tipos";
@@ -39,7 +40,10 @@ async function ConteudoFiados({ searchParams }: Pick<PageProps<"/fiados">, "sear
   const param = (await searchParams).pessoa;
   const escolhida = typeof param === "string" ? param : null;
 
-  const fiados = await (await repositorioDaPagina()).listarFiados();
+  const ctx = await contextoDaPagina();
+  // Fiados desligados: a rota não quebra; explica e oferece ligar (os dados ficam).
+  if (!(await ctx.habilidades.ligada("fiado"))) return <HabilidadeDesligada id="fiado" />;
+  const fiados = await ctx.repo.listarFiados();
   const { total, porPessoa } = calcularAReceber(fiados);
 
   if (porPessoa.length === 0) {
