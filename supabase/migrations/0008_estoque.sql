@@ -1,7 +1,8 @@
--- 0007_estoque: produtos, peças (produto + tamanho + cor), itens das vendas e
+-- 0008_estoque: produtos, peças (produto + tamanho + cor), itens das vendas e
 -- movimentos de estoque.
 --
--- Ordem de aplicação: 0005 -> 0006 (apagar dados) -> 0007 (esta).
+-- Ordem de aplicação: 0005 -> 0006 (apagar dados) -> 0007 (somas no banco) ->
+-- 0008 (esta). Esta não usa nada da 0007.
 -- Depois de aplicar, rodar supabase/tests/estoque.sql.
 --
 -- Esta migração SÓ ADICIONA (tabelas e funções novas, mais um índice único em
@@ -19,7 +20,11 @@
 --     quantidades dos movimentos com contado = true;
 --   * a venda NUNCA é barrada por estoque: a contagem pode ficar negativa, e a
 --     peça fica marcada como "conferir" até a pessoa informar quantas tem;
---   * nada é apagado pelo app: sem DELETE para authenticated;
+--   * nada é apagado pelo app: sem DELETE para authenticated. Quem apaga é o
+--     servidor (service_role), em "Começar do zero" e "Apagar minha conta"
+--     (0006): por isso toda tabela tem user_id com cascade e delete para ele;
+--   * totais são somados aqui, nunca no app, e as listas saem como UM valor
+--     jsonb, que o limite de 1000 linhas da Data API não corta;
 --   * quem mexe em contagem faz tudo numa função (uma transação por operação),
 --     com security invoker: o RLS de quem chamou continua valendo.
 
@@ -614,7 +619,96 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
--- 5. Quem pode executar: só pessoas logadas (e o servidor); anon nada
+-- 5. Leituras: um valor jsonb só, com os totais somados no banco
+-- ---------------------------------------------------------------------------
+
+-- Todos os produtos de quem chama (arquivados também), com as peças.
+-- total = soma das contagens; null quando nenhuma peça é contada.
+create or replace function public.estoque_produtos()
+returns jsonb
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  select coalesce(
+    jsonb_agg(
+      jsonb_build_object(
+        'id', p.id,
+        'nome', p.nome,
+        'nome_normalizado', p.nome_normalizado,
+        'preco_centavos', p.preco_centavos,
+        'custo_centavos', p.custo_centavos,
+        'arquivado_em', p.arquivado_em,
+        'criado_em', p.criado_em,
+        'total', c.total,
+        'pecas', c.pecas
+      )
+      order by p.nome, p.id
+    ),
+    '[]'::jsonb
+  )
+  from public.produtos p
+  cross join lateral (
+    select
+      sum(x.contagem) as total,
+      coalesce(
+        jsonb_agg(
+          jsonb_build_object(
+            'id', x.id,
+            'produto_id', x.produto_id,
+            'tamanho', x.tamanho,
+            'cor', x.cor,
+            'preco_centavos', x.preco_centavos,
+            'contagem', x.contagem,
+            'estoque_minimo', x.estoque_minimo,
+            'conferir', x.conferir
+          )
+          order by x.criado_em, x.id
+        ),
+        '[]'::jsonb
+      ) as pecas
+    from public.pecas x
+    where x.produto_id = p.id and x.user_id = (select auth.uid())
+  ) c
+  where p.user_id = (select auth.uid());
+$$;
+
+-- As peças de cada venda pedida, com o nome do produto.
+create or replace function public.estoque_itens_de(p_lancamentos uuid[])
+returns jsonb
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  select coalesce(
+    jsonb_agg(
+      jsonb_build_object(
+        'id', i.id,
+        'lancamento_id', i.lancamento_id,
+        'peca_id', i.peca_id,
+        'quantidade', i.quantidade,
+        'preco_unit_centavos', i.preco_unit_centavos,
+        'contada', i.contada,
+        'produto_id', pr.id,
+        'produto_nome', pr.nome,
+        'tamanho', pc.tamanho,
+        'cor', pc.cor
+      )
+      order by i.criado_em, i.id
+    ),
+    '[]'::jsonb
+  )
+  from public.lancamento_itens i
+  join public.pecas pc on pc.id = i.peca_id
+  join public.produtos pr on pr.id = pc.produto_id
+  where i.user_id = (select auth.uid())
+    and i.lancamento_id = any (p_lancamentos);
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 6. Quem pode executar: só pessoas logadas (e o servidor); anon nada
 -- ---------------------------------------------------------------------------
 do $$
 declare
@@ -630,3 +724,6 @@ begin
   end loop;
 end;
 $$;
+
+-- A Data API precisa reler o esquema para enxergar as funções novas.
+notify pgrst, 'reload schema';

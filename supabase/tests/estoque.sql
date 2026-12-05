@@ -1,5 +1,6 @@
--- Teste do estoque (migração 0007): isolamento entre contas (RLS) e
--- consistência "contagem = soma dos movimentos contados".
+-- Teste do estoque (migração 0008): isolamento entre contas (RLS),
+-- consistência "contagem = soma dos movimentos contados", totais somados no
+-- banco, e "Começar do zero" / "Apagar minha conta" (0006) nas tabelas novas.
 --
 -- Como rodar: Supabase > SQL Editor > cole este arquivo inteiro > Run.
 -- (ou: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/estoque.sql)
@@ -8,7 +9,7 @@
 -- Se alguma regra falhar, o script para com "FALHOU: ..." e desfaz tudo.
 -- No fim, se tudo passar, aparece "ESTOQUE OK" nas mensagens (Notices).
 --
--- Pré-requisito: migrações 0003, 0004 e 0007 aplicadas.
+-- Pré-requisito: migrações 0001 a 0006 e a 0008 aplicadas.
 -- Os e-mails usam o domínio reservado example.test (não é de ninguém).
 
 begin;
@@ -35,6 +36,13 @@ values ('bbbbbbbb-7777-4000-8000-00000000000b', 'bbbbbbbb-7002-4000-8000-0000000
 insert into public.lancamentos (id, user_id, tipo, natureza, valor_centavos, descricao, forma_pagamento, data)
 values ('bbbbbbbb-7003-4000-8000-00000000000b', 'bbbbbbbb-7777-4000-8000-00000000000b',
         'entrada', 'venda', 6000, 'saia de B', 'pix', '2026-12-01');
+insert into public.lancamento_itens (user_id, lancamento_id, peca_id, quantidade, preco_unit_centavos)
+values ('bbbbbbbb-7777-4000-8000-00000000000b', 'bbbbbbbb-7003-4000-8000-00000000000b',
+        'bbbbbbbb-7002-4000-8000-00000000000b', 1, 6000);
+-- A cota do dia das duas contas.
+insert into public.uso_diario (user_id, dia, mensagens)
+values ('aaaaaaaa-7777-4000-8000-00000000000a', date '2026-12-01', 7),
+       ('bbbbbbbb-7777-4000-8000-00000000000b', date '2026-12-01', 3);
 
 set local role authenticated;
 select set_config('request.jwt.claims',
@@ -137,6 +145,45 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
+-- 1b. Leituras: total somado no banco, sem corte, só do que é de quem chama
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  v_produto uuid;
+  p         jsonb;
+  itens     jsonb;
+begin
+  insert into public.produtos (user_id, nome, nome_normalizado)
+  values ('aaaaaaaa-7777-4000-8000-00000000000a', 'Meia', 'meia')
+  returning id into v_produto;
+  select x into p from jsonb_array_elements(public.estoque_produtos()) x where x ->> 'id' = v_produto::text;
+  if p ->> 'total' is not null or jsonb_array_length(p -> 'pecas') <> 0 then
+    raise exception 'FALHOU: produto sem peça contada deveria ter total nulo';
+  end if;
+
+  -- Mais peças que o limite de linhas da Data API: o total conta todas.
+  insert into public.pecas (user_id, produto_id, tamanho, contagem)
+  select 'aaaaaaaa-7777-4000-8000-00000000000a', v_produto, i::text, case when i <= 1100 then 2 end
+    from generate_series(1, 1101) i;
+  select x into p from jsonb_array_elements(public.estoque_produtos()) x where x ->> 'id' = v_produto::text;
+  if (p ->> 'total')::integer <> 2200 or jsonb_array_length(p -> 'pecas') <> 1101 then
+    raise exception 'FALHOU: total ou peças cortados: %, %', p ->> 'total', jsonb_array_length(p -> 'pecas');
+  end if;
+
+  if exists (select 1 from jsonb_array_elements(public.estoque_produtos()) x where x ->> 'nome' = 'Saia') then
+    raise exception 'FALHOU: A viu produto de B em estoque_produtos';
+  end if;
+  itens := public.estoque_itens_de(array['bbbbbbbb-7003-4000-8000-00000000000b']::uuid[]);
+  if itens <> '[]'::jsonb then raise exception 'FALHOU: A leu itens de B'; end if;
+  itens := public.estoque_itens_de(array(select id from public.lancamentos));
+  if jsonb_array_length(itens) <> (select count(*) from public.lancamento_itens) then
+    raise exception 'FALHOU: estoque_itens_de não trouxe todos os itens de A';
+  end if;
+  raise notice 'ok: totais e listas saem do banco inteiros, só com o que é de quem chama';
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
 -- 2. Isolamento: A não vê nem mexe em nada de B
 -- ---------------------------------------------------------------------------
 do $$
@@ -231,6 +278,12 @@ begin
   exception when others then
     if sqlerrm like 'FALHOU%' then raise; end if;
   end;
+  begin
+    perform public.estoque_produtos();
+    raise exception 'FALHOU: anon listou produtos';
+  exception when insufficient_privilege then
+    null;
+  end;
   raise notice 'ok: anon fora';
 end;
 $$;
@@ -242,8 +295,112 @@ begin
   if (select contagem from public.pecas where id = 'bbbbbbbb-7002-4000-8000-00000000000b') <> 5 then
     raise exception 'FALHOU: a peça de B mudou';
   end if;
-  raise notice 'ESTOQUE OK';
 end;
 $$;
+
+-- ---------------------------------------------------------------------------
+-- 4. "Começar do zero" e "Apagar minha conta" (0006) com as tabelas novas
+-- ---------------------------------------------------------------------------
+
+-- Quantas linhas a conta tem em cada tabela do estoque.
+create function pg_temp.estoque_de(p_user uuid)
+returns table (tabela text, linhas bigint)
+language sql as $$
+  select 'produtos', count(*) from public.produtos where user_id = p_user
+  union all select 'pecas', count(*) from public.pecas where user_id = p_user
+  union all select 'lancamento_itens', count(*) from public.lancamento_itens where user_id = p_user
+  union all select 'movimentos_estoque', count(*) from public.movimentos_estoque where user_id = p_user;
+$$;
+
+-- Fotografia de tudo da conta (conteúdo, não só a contagem), cota incluída.
+create function pg_temp.foto(p_user uuid) returns jsonb
+language sql as $$
+  select jsonb_build_object(
+    'lancamentos', (select jsonb_agg(to_jsonb(t) order by t.id) from public.lancamentos t where t.user_id = p_user),
+    'produtos', (select jsonb_agg(to_jsonb(t) order by t.id) from public.produtos t where t.user_id = p_user),
+    'pecas', (select jsonb_agg(to_jsonb(t) order by t.id) from public.pecas t where t.user_id = p_user),
+    'lancamento_itens', (select jsonb_agg(to_jsonb(t) order by t.id) from public.lancamento_itens t where t.user_id = p_user),
+    'movimentos_estoque', (select jsonb_agg(to_jsonb(t) order by t.id) from public.movimentos_estoque t where t.user_id = p_user),
+    'uso_diario', (select jsonb_agg(to_jsonb(t) order by t.dia) from public.uso_diario t where t.user_id = p_user)
+  );
+$$;
+
+create temp table antes on commit drop as
+select pg_temp.foto('bbbbbbbb-7777-4000-8000-00000000000b') as b,
+       pg_temp.foto('aaaaaaaa-7777-4000-8000-00000000000a') -> 'uso_diario' as cota_a;
+
+do $$
+declare
+  vazias text;
+begin
+  select string_agg(u.conta || '.' || e.tabela, ', ') into vazias
+    from (values ('A', 'aaaaaaaa-7777-4000-8000-00000000000a'::uuid),
+                 ('B', 'bbbbbbbb-7777-4000-8000-00000000000b'::uuid)) u (conta, id)
+   cross join lateral pg_temp.estoque_de(u.id) e
+   where e.linhas = 0;
+  if vazias is not null then raise exception 'FALHOU: faltam dados para o teste: %', vazias; end if;
+  if (select cota_a from antes) = 'null'::jsonb or (select b -> 'uso_diario' from antes) = 'null'::jsonb then
+    raise exception 'FALHOU: faltam linhas de uso_diario para o teste';
+  end if;
+end;
+$$;
+
+set local role service_role;
+select public.zerar_dados_da_conta('aaaaaaaa-7777-4000-8000-00000000000a');
+reset role;
+
+do $$
+declare
+  sobrou text;
+begin
+  select string_agg(tabela || '=' || linhas, ', ') into sobrou
+    from pg_temp.estoque_de('aaaaaaaa-7777-4000-8000-00000000000a') where linhas <> 0;
+  if sobrou is not null then raise exception 'FALHOU: zerar A deixou linhas: %', sobrou; end if;
+  if pg_temp.foto('aaaaaaaa-7777-4000-8000-00000000000a') -> 'uso_diario' is distinct from (select cota_a from antes) then
+    raise exception 'FALHOU: zerar A mexeu no uso_diario de A';
+  end if;
+  if pg_temp.foto('bbbbbbbb-7777-4000-8000-00000000000b') is distinct from (select b from antes) then
+    raise exception 'FALHOU: zerar A mudou dados ou cota de B';
+  end if;
+  raise notice 'ok: zerar A limpa o estoque só de A e não mexe na cota do dia';
+end;
+$$;
+
+-- A volta a ter dados em todas as tabelas, e então a conta é apagada.
+insert into public.produtos (id, user_id, nome, nome_normalizado)
+values ('aaaaaaaa-7001-4000-8000-00000000000a', 'aaaaaaaa-7777-4000-8000-00000000000a', 'Blusa', 'blusa');
+insert into public.pecas (id, user_id, produto_id, tamanho, contagem)
+values ('aaaaaaaa-7002-4000-8000-00000000000a', 'aaaaaaaa-7777-4000-8000-00000000000a',
+        'aaaaaaaa-7001-4000-8000-00000000000a', 'M', 1);
+insert into public.lancamentos (id, user_id, tipo, natureza, valor_centavos, descricao, forma_pagamento, data)
+values ('aaaaaaaa-7003-4000-8000-00000000000a', 'aaaaaaaa-7777-4000-8000-00000000000a',
+        'entrada', 'venda', 5000, 'blusa de A', 'pix', '2026-12-02');
+insert into public.lancamento_itens (user_id, lancamento_id, peca_id, quantidade, preco_unit_centavos)
+values ('aaaaaaaa-7777-4000-8000-00000000000a', 'aaaaaaaa-7003-4000-8000-00000000000a',
+        'aaaaaaaa-7002-4000-8000-00000000000a', 1, 5000);
+insert into public.movimentos_estoque (user_id, peca_id, tipo, quantidade, lancamento_id)
+values ('aaaaaaaa-7777-4000-8000-00000000000a', 'aaaaaaaa-7002-4000-8000-00000000000a',
+        'venda', -1, 'aaaaaaaa-7003-4000-8000-00000000000a');
+
+delete from auth.users where id = 'aaaaaaaa-7777-4000-8000-00000000000a';
+
+do $$
+declare
+  sobrou text;
+begin
+  select string_agg(tabela || '=' || linhas, ', ') into sobrou
+    from pg_temp.estoque_de('aaaaaaaa-7777-4000-8000-00000000000a') where linhas <> 0;
+  if sobrou is not null then raise exception 'FALHOU: apagar a conta A deixou linhas: %', sobrou; end if;
+  if exists (select 1 from public.uso_diario where user_id = 'aaaaaaaa-7777-4000-8000-00000000000a') then
+    raise exception 'FALHOU: sobrou uso_diario de A depois de apagar a conta';
+  end if;
+  if pg_temp.foto('bbbbbbbb-7777-4000-8000-00000000000b') is distinct from (select b from antes) then
+    raise exception 'FALHOU: apagar A mudou dados ou cota de B';
+  end if;
+  raise notice 'ok: apagar a conta A não deixa linha dela; B continua igual';
+end;
+$$;
+
+do $$ begin raise notice 'ESTOQUE OK'; end; $$;
 
 rollback;

@@ -30,7 +30,11 @@ export type Produto = {
   criado_em: string;
 };
 
-export type ProdutoComPecas = Produto & { pecas: Peca[] };
+export type ProdutoComPecas = Produto & {
+  /** Soma das peças contadas, feita pelo repositório (no banco); null = nenhuma é contada. */
+  total: number | null;
+  pecas: Peca[];
+};
 
 export type ItemVenda = {
   id: string;
@@ -171,6 +175,6 @@ export class ErroNomeRepetido extends ErroEstoque {
   }
 }
 
-/** Migração 0007 não aplicada: tabela ou função não existe. Nada foi gravado. */
+/** Migração 0008 não aplicada: tabela ou função não existe. Nada foi gravado. */
 export const semEstoqueNoBanco = (e: unknown) =>
   e instanceof ErroEstoque && ["42P01", "42883", "PGRST200", "PGRST202", "PGRST205"].includes(e.codigo ?? "");

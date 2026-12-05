@@ -7,7 +7,7 @@ import { semEstoqueNoBanco, type ItemNovo, type ItemVenda, type RepositorioEstoq
  * Anular, restaurar e corrigir uma venda COM itens mexem também nas peças,
  * numa operação só. Este embrulho faz isso para todo mundo (botões da tela e
  * agente) sem eles precisarem saber. Venda sem itens, ou banco sem a migração
- * 0007, segue exatamente como antes.
+ * 0008, segue exatamente como antes.
  */
 
 async function itensDaVenda(estoque: RepositorioEstoque, id: string): Promise<ItemVenda[]> {

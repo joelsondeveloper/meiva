@@ -16,22 +16,12 @@ const COLUNAS_PRODUTO = "id, nome, nome_normalizado, preco_centavos, custo_centa
 const COLUNAS_PECA = "id, produto_id, tamanho, cor, preco_centavos, contagem, estoque_minimo, conferir";
 const COLUNAS_MOVIMENTO = "id, peca_id, tipo, quantidade, contado, lancamento_id, observacao, criado_em";
 /** Ids por consulta: uma lista enorme não cabe na URL. */
-const LOTE = 100;
+const MAX_PECAS_NO_HISTORICO = 100;
 
 function falha(acao: string, error: { message: string; code?: string }): never {
   if (error.code === "23505") throw new ErroNomeRepetido();
   throw new ErroEstoque(`Falha ao ${acao}: ${error.message}`, error.code);
 }
-
-type LinhaItem = {
-  id: string;
-  lancamento_id: string;
-  peca_id: string;
-  quantidade: number;
-  preco_unit_centavos: number;
-  contada: boolean;
-  pecas: { tamanho: string | null; cor: string | null; produtos: { id: string; nome: string } };
-};
 
 /**
  * Estoque de UMA pessoa no Supabase, com o login dela (RLS vale). Tudo que
@@ -49,33 +39,13 @@ export function criarRepositorioEstoqueSupabase(supabase: SupabaseClient, userId
   type Venda = { lancamento: LancamentoSalvo; efeitos: EfeitoPeca[] } | null;
 
   return {
-    async listar() {
-      const { data, error } = await supabase
-        .from("produtos")
-        .select(`${COLUNAS_PRODUTO}, pecas (${COLUNAS_PECA})`)
-        .eq("user_id", userId)
-        .order("nome", { ascending: true });
-      if (error) falha("listar produtos", error);
-      return (data ?? []) as unknown as ProdutoComPecas[];
-    },
+    // Leituras: funções que respondem um valor jsonb só (o limite de linhas da
+    // Data API não corta), com os totais já somados no banco.
+    listar: () => chamar<ProdutoComPecas[]>("estoque_produtos", {}, "listar produtos"),
 
     async itensDe(ids) {
-      const itens: ItemVenda[] = [];
-      for (let i = 0; i < ids.length; i += LOTE) {
-        const { data, error } = await supabase
-          .from("lancamento_itens")
-          .select(
-            "id, lancamento_id, peca_id, quantidade, preco_unit_centavos, contada, pecas!inner (tamanho, cor, produtos!inner (id, nome))",
-          )
-          .eq("user_id", userId)
-          .in("lancamento_id", ids.slice(i, i + LOTE))
-          .order("criado_em", { ascending: true });
-        if (error) falha("ler itens das vendas", error);
-        for (const { pecas, ...l } of (data ?? []) as unknown as LinhaItem[]) {
-          itens.push({ ...l, tamanho: pecas.tamanho, cor: pecas.cor, produto_id: pecas.produtos.id, produto_nome: pecas.produtos.nome });
-        }
-      }
-      return itens;
+      if (ids.length === 0) return [];
+      return chamar<ItemVenda[]>("estoque_itens_de", { p_lancamentos: ids }, "ler itens das vendas");
     },
 
     async movimentos(pecaIds, limite) {
@@ -84,7 +54,7 @@ export function criarRepositorioEstoqueSupabase(supabase: SupabaseClient, userId
         .from("movimentos_estoque")
         .select(COLUNAS_MOVIMENTO)
         .eq("user_id", userId)
-        .in("peca_id", pecaIds.slice(0, LOTE))
+        .in("peca_id", pecaIds.slice(0, MAX_PECAS_NO_HISTORICO))
         .order("criado_em", { ascending: false })
         .limit(limite);
       if (error) falha("ler o histórico", error);

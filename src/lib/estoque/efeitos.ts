@@ -2,7 +2,7 @@ import type { TipoMovimento } from "./tipos";
 
 /**
  * O que cada operação faz com a contagem. Funções puras; o banco repete as
- * mesmas regras nas funções da migração 0007 (uma transação por operação).
+ * mesmas regras nas funções da migração 0008 (uma transação por operação).
  *
  *   * a venda nunca é barrada: a contagem pode ficar negativa, e aí a peça
  *     fica marcada para conferir;

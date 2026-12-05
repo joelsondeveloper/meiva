@@ -14,9 +14,8 @@ export type SituacaoProduto = {
 };
 
 export function situacao(produto: ProdutoComPecas): SituacaoProduto {
-  const contadas = produto.pecas.filter((p) => p.contagem !== null);
   return {
-    total: contadas.length ? contadas.reduce((s, p) => s + p.contagem!, 0) : null,
+    total: produto.total,
     acabando: produto.pecas.some(pecaAcabando),
     conferir: produto.pecas.some((p) => p.conferir),
   };

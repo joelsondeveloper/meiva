@@ -37,7 +37,7 @@ const semDono = <T extends { user_id: string }>({ user_id: _u, ...resto }: T) =>
   return resto;
 };
 
-/** Mesmo contrato e mesmas regras das funções da migração 0007. Testes e demonstração. */
+/** Mesmo contrato e mesmas regras das funções da migração 0008. Testes e demonstração. */
 export class RepositorioEstoqueMemoria implements RepositorioEstoque {
   constructor(
     private readonly lancamentos: RepositorioMemoria,
@@ -183,10 +183,13 @@ export class RepositorioEstoqueMemoria implements RepositorioEstoque {
 
   async listar() {
     const pecas = this.meus(this.banco.pecas);
-    return this.meus(this.banco.produtos).map((p) => ({
-      ...semDono(p),
-      pecas: pecas.filter((x) => x.produto_id === p.id).map(semDono),
-    }));
+    return this.meus(this.banco.produtos).map((p) => {
+      const dele = pecas.filter((x) => x.produto_id === p.id).map(semDono);
+      const contadas = dele.flatMap((x) => (x.contagem === null ? [] : [x.contagem]));
+      // O mesmo total que estoque_produtos soma no banco.
+      const total = contadas.length ? contadas.reduce((s, n) => s + n, 0) : null;
+      return { ...semDono(p), total, pecas: dele };
+    });
   }
 
   async itensDe(ids: readonly string[]): Promise<ItemVenda[]> {

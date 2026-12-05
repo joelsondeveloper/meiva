@@ -1,4 +1,5 @@
-import { describe, expect, test } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { describe, expect, test, vi } from "vitest";
 import { RepositorioMemoria } from "@/lib/agente/repositorio-memoria";
 import { anexarItens, comEstoque } from "@/lib/estoque/com-estoque";
 import { filtrarProdutos, ordenarPecas, pecasVisiveis, situacao } from "@/lib/estoque/consultas";
@@ -6,6 +7,7 @@ import { procurarProduto, saoParecidos } from "@/lib/estoque/correspondencia";
 import { aoContar, aoCorrigir, aoVender, aplicar, podeAjustar } from "@/lib/estoque/efeitos";
 import { nomeDeProduto, normalizarCor, normalizarProduto, normalizarTamanho } from "@/lib/estoque/normalizacao";
 import { RepositorioEstoqueMemoria } from "@/lib/estoque/repositorio-memoria";
+import { criarRepositorioEstoqueSupabase } from "@/lib/estoque/repositorio-supabase";
 import { avisoDeAcabando, perguntaDeContagem } from "@/lib/estoque/textos";
 import { ErroNomeRepetido, type Peca, type ProdutoComPecas } from "@/lib/estoque/tipos";
 import { planejarVenda } from "@/lib/estoque/venda";
@@ -31,6 +33,7 @@ const produto = (nome: string, extra: Partial<ProdutoComPecas> = {}): ProdutoCom
   custo_centavos: null,
   arquivado_em: null,
   criado_em: "2026-01-01T00:00:00.000Z",
+  total: null,
   pecas: [],
   ...extra,
 });
@@ -242,6 +245,27 @@ describe("repositório com estoque", () => {
     await m.estoque.contar({ peca_id: id }, 5);
     expect((await m.estoque.listar())[0].pecas[0]).toMatchObject({ contagem: 5, conferir: false });
     await confere(m, id);
+  });
+
+  test("o total do produto vem pronto do repositório", async () => {
+    const m = montar();
+    await blusaContada(m, 3);
+    await m.estoque.contar({ nome: "Blusa", nome_normalizado: "blusa", tamanho: "G", cor: null }, 4);
+    await m.estoque.criarPeca({ nome: "Saia", nome_normalizado: "saia", tamanho: null, cor: null });
+    const totais = Object.fromEntries((await m.estoque.listar()).map((p) => [p.nome, situacao(p).total]));
+    expect(totais).toEqual({ Blusa: 7, Saia: null });
+  });
+
+  test("no Supabase, produtos e itens são lidos por funções do banco, sem somar linhas no app", async () => {
+    const rpc = vi.fn(async () => ({ data: [], error: null }));
+    const repo = criarRepositorioEstoqueSupabase({ rpc } as unknown as SupabaseClient, "u1");
+    await repo.listar();
+    await repo.itensDe(["l1", "l2"]);
+    await repo.itensDe([]);
+    expect(rpc.mock.calls).toEqual([
+      ["estoque_produtos", {}],
+      ["estoque_itens_de", { p_lancamentos: ["l1", "l2"] }],
+    ]);
   });
 
   test("nome repetido entre ativos é recusado", async () => {
