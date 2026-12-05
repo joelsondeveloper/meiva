@@ -1,6 +1,8 @@
 import { BancoMemoria, RepositorioMemoria } from "@/lib/agente/repositorio-memoria";
 import type { Contexto } from "@/lib/auth/contexto";
 import { criarCotasMemoria, type Limites } from "@/lib/cotas";
+import { comEstoque } from "@/lib/estoque/com-estoque";
+import { BancoEstoqueMemoria, RepositorioEstoqueMemoria } from "@/lib/estoque/repositorio-memoria";
 import { BancoHabilidadesMemoria, RepositorioHabilidadesMemoria } from "@/lib/habilidades/repositorio-memoria";
 import { criarServicoHabilidades } from "@/lib/habilidades/servico";
 
@@ -25,6 +27,7 @@ export const sessaoFalsa = {
   banco: new BancoMemoria(),
   cotas: criarCotasMemoria({ mensagens: 200, audios: 30 }),
   habilidades: new BancoHabilidadesMemoria(),
+  estoque: new BancoEstoqueMemoria(),
   /** Relógio das habilidades (testes de 30/60 dias e virada do dia). */
   agora: () => new Date(),
 };
@@ -35,11 +38,15 @@ export function reiniciarSessao(limites: Limites = { mensagens: 200, audios: 30 
   sessaoFalsa.banco = new BancoMemoria();
   sessaoFalsa.cotas = criarCotasMemoria(limites, agora);
   sessaoFalsa.habilidades = new BancoHabilidadesMemoria();
+  sessaoFalsa.estoque = new BancoEstoqueMemoria();
   sessaoFalsa.agora = () => new Date();
 }
 
 /** Habilidades de uma conta no banco compartilhado. */
 export const habilidadesDe = (userId: string) => new RepositorioHabilidadesMemoria(userId, sessaoFalsa.habilidades);
+
+/** Estoque de uma conta no banco compartilhado. */
+export const estoqueDe = (userId: string) => new RepositorioEstoqueMemoria(repoDe(userId), sessaoFalsa.estoque);
 
 /** Repositório de uma conta no banco compartilhado. */
 export const repoDe = (userId: string) => new RepositorioMemoria([], { banco: sessaoFalsa.banco, userId });
@@ -49,7 +56,9 @@ export function contextoFalso(): Contexto | null {
   if (!userId) return null;
   return {
     userId,
-    repo: repoDe(userId),
+    // O userId continua à vista no embrulho, para os testes conferirem de quem é o repositório.
+    repo: Object.assign(comEstoque(repoDe(userId), estoqueDe(userId)), { userId }),
+    estoque: estoqueDe(userId),
     cotas: sessaoFalsa.cotas.paraUsuario(userId),
     habilidades: criarServicoHabilidades(habilidadesDe(userId), { agora: () => sessaoFalsa.agora() }),
   };

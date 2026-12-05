@@ -9,6 +9,8 @@ import type { Cartao } from "@/lib/habilidades/cartao";
 import type { IdHabilidade } from "@/lib/habilidades/catalogo";
 import type { ServicoHabilidades } from "@/lib/habilidades/servico";
 import type { Perfil } from "@/lib/habilidades/tipos";
+import type { RespostaEstoque } from "@/lib/estoque/textos";
+import type { RepositorioEstoque } from "@/lib/estoque/tipos";
 
 /**
  * Agente com function calling: a IA conversa e chama as ferramentas de
@@ -46,6 +48,8 @@ export type EntradaAgente = {
    * ferramentas de sugerir/ligar). Sem ele, o agente só cuida do caixa.
    */
   habilidades?: ServicoHabilidades;
+  /** Produtos e estoque da conta logada (só usado com a função ligada). */
+  estoque?: RepositorioEstoque;
 };
 
 export type SaidaAgente = {
@@ -59,6 +63,10 @@ export type SaidaAgente = {
   habilidadesMudaram?: boolean;
   /** Sugestões respondidas em texto/voz nesta mensagem (a tela marca o cartão). */
   respondidas?: { habilidade: IdHabilidade; aceitou: boolean }[];
+  /** Ecos do comprovante e perguntas com botões, de produtos e estoque. */
+  estoque?: RespostaEstoque;
+  /** Peças cuja quantidade a pessoa informou nesta mensagem. */
+  contadas?: { pecaId: string; contagem: number }[];
 };
 
 /**
@@ -126,11 +134,14 @@ async function loop(
   const habilidades: ContextoHabilidades | undefined = entrada.habilidades
     ? { servico: entrada.habilidades, resposta: { sugeriu: false } }
     : undefined;
-  const ctx = { repo: entrada.repositorio, hoje, habilidades };
+  const ctx = { repo: entrada.repositorio, hoje, habilidades, estoque: entrada.estoque };
   const estadoHabilidades = entrada.habilidades ? await entrada.habilidades.contextoParaAgente() : undefined;
   let cartao: Cartao | null = null;
   let habilidadesMudaram = false;
   const respondidas: NonNullable<SaidaAgente["respondidas"]> = [];
+
+  const estoque: RespostaEstoque = { ecos: [], perguntas: [] };
+  const contadas: NonNullable<SaidaAgente["contadas"]> = [];
 
   const mensagens: Mensagem[] = [
     { role: "system", content: SYSTEM_PROMPT_AGENTE },
@@ -145,6 +156,8 @@ async function loop(
     cartao,
     habilidadesMudaram,
     respondidas,
+    estoque,
+    contadas,
   });
 
   for (let iteracao = 1; iteracao <= MAX_ITERACOES; iteracao++) {
@@ -179,8 +192,21 @@ async function loop(
 
       for (const l of efeitos.criados ?? []) criados.set(l.id, l);
       if (efeitos.anulado) criados.delete(efeitos.anulado.id);
-      if (efeitos.corrigido && criados.has(efeitos.corrigido.id)) {
-        criados.set(efeitos.corrigido.id, efeitos.corrigido);
+      if (efeitos.corrigido) {
+        // Venda com peças: a correção cria outro no lugar do antigo.
+        const antes = efeitos.substituiu ?? efeitos.corrigido.id;
+        if (criados.delete(antes)) criados.set(efeitos.corrigido.id, efeitos.corrigido);
+      }
+      if (efeitos.estoque) {
+        estoque.ecos.push(...efeitos.estoque.ecos);
+        // A mesma pergunta (mesma peça) fica uma vez só, com os números mais novos.
+        for (const p of efeitos.estoque.perguntas) {
+          estoque.perguntas = [...estoque.perguntas.filter((x) => x.id !== p.id), p];
+        }
+      }
+      if (efeitos.contadas) {
+        contadas.push(...efeitos.contadas);
+        estoque.perguntas = estoque.perguntas.filter((p) => p.tipo !== "contagem" || !efeitos.contadas!.some((c) => c.pecaId === p.pecaId));
       }
       // Um cartão por resposta. O link do extrato é o menos importante: não tira uma sugestão nem a lista de funções.
       if (efeitos.cartao && (cartao === null || efeitos.cartao.tipo !== "link")) cartao = efeitos.cartao;

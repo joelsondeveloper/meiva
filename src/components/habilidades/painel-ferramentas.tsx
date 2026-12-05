@@ -63,11 +63,12 @@ export function PainelFerramentas({ inicial }: { inicial: Visao }) {
                   <EstadoLigada ligada={h.ligada} />
                 </p>
                 <p className="mt-1 max-w-prose text-texto-suave">{h.frase}</p>
+                {h.precisa && <p className="mt-1 text-texto-suave">Só funciona junto: {h.precisa}.</p>}
                 {h.ligada && <p className="mt-1 text-texto-suave">Aparece {h.ondeAparece}.</p>}
               </div>
               {!visao.legado && (
                 <div className="shrink-0 sm:min-w-44 [&_button]:w-full">
-                  <BotaoLigarDesligar id={h.id} ligada={h.ligada} onMudou={mudou} />
+                  <BotaoLigarDesligar id={h.id} ligada={h.ligada} desligaJunto={h.desligaJunto} onMudou={mudou} />
                 </div>
               )}
             </li>

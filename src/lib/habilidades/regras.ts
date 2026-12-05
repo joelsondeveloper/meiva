@@ -1,5 +1,5 @@
 import { hojeBR } from "@/lib/datas";
-import { habilidade, habilidadesProntas, type IdHabilidade } from "./catalogo";
+import { habilidade, habilidadesProntas, precisaDe, type IdHabilidade } from "./catalogo";
 import type { LinhaHabilidade, Perfil, RegistroSugestao } from "./tipos";
 
 /**
@@ -87,6 +87,8 @@ export type PedidoSugestao = {
   jaSugeriuNestaResposta: boolean;
   /** Sugestões ainda sem resposta (da resposta anterior). */
   pendentes: readonly RegistroSugestao[];
+  /** Para função que depende de outra: a outra está ligada? */
+  baseLigada?: boolean;
 };
 
 export type Decisao = { ok: true } | { ok: false; motivo: string };
@@ -100,6 +102,13 @@ const dataCurta = (iso: string) =>
 export function podeSugerir(perfil: Perfil, linha: LinhaHabilidade, agora: string, pedido: PedidoSugestao): Decisao {
   if (!habilidade(linha.habilidade).pronta) {
     return { ok: false, motivo: "Esta habilidade ainda não existe para a pessoa. Não fale dela." };
+  }
+  const base = habilidade(linha.habilidade).depende_de;
+  if (base && !pedido.baseLigada) {
+    return {
+      ok: false,
+      motivo: `Esta função ${precisaDe(linha.habilidade)} ligado antes. Não sugira esta agora; se fizer sentido, sugira primeiro ${base}.`,
+    };
   }
   if (pedido.jaSugeriuNestaResposta) {
     return { ok: false, motivo: "Já existe uma sugestão nesta resposta. No máximo uma por resposta: não sugira outra." };
@@ -225,7 +234,11 @@ export function blocoDeEstado(
   const linhasTexto = habilidadesProntas().map((h) => {
     const linha = linhas.get(h.id);
     if (!linha) throw new Error(`linha ausente: ${h.id}`);
-    return linhaDoEstado(h.id, estadoDaHabilidade(perfil, linha, agora));
+    const e = estadoDaHabilidade(perfil, linha, agora);
+    if (h.depende_de && e.estado !== "ligada" && !linhas.get(h.depende_de)?.ligada) {
+      return `- ${h.id} (${h.nome}): desligada; ${precisaDe(h.id)} (${h.depende_de}) ligado antes. Não sugira; se a pessoa pedir, ligue (as duas ligam juntas).`;
+    }
+    return linhaDoEstado(h.id, e);
   });
   const pendente = pendentes.at(-1);
   return [

@@ -1,5 +1,6 @@
 import { RepositorioMemoria } from "@/lib/agente/repositorio-memoria";
 import { RepositorioHabilidadesMemoria } from "@/lib/habilidades/repositorio-memoria";
+import { RepositorioEstoqueMemoria } from "@/lib/estoque/repositorio-memoria";
 import { hojeBR } from "@/lib/datas";
 import type { Lancamento } from "@/lib/interpreter/schema";
 import { type CenarioDemo, USUARIO_DEMO } from "./modo-demo";
@@ -15,6 +16,7 @@ export { cenarioDemoAtivo } from "./modo-demo";
 const global = globalThis as typeof globalThis & {
   __meivaDemo?: RepositorioMemoria;
   __meivaHabilidadesDemo?: RepositorioHabilidadesMemoria;
+  __meivaEstoqueDemo?: Promise<RepositorioEstoqueMemoria>;
 };
 
 /**
@@ -25,6 +27,49 @@ const global = globalThis as typeof globalThis & {
 export function repositorioDemo(cenario: CenarioDemo): RepositorioMemoria {
   global.__meivaDemo ??= new RepositorioMemoria(dadosDemo(hojeBR(), cenario), { userId: USUARIO_DEMO });
   return global.__meivaDemo;
+}
+
+/** Produtos e estoque do modo demonstração (vazio fora do cenário "estoque"). */
+export function estoqueDemo(cenario: CenarioDemo): Promise<RepositorioEstoqueMemoria> {
+  global.__meivaEstoqueDemo ??= montarEstoqueDemo(cenario);
+  return global.__meivaEstoqueDemo;
+}
+
+async function montarEstoqueDemo(cenario: CenarioDemo) {
+  const estoque = new RepositorioEstoqueMemoria(repositorioDemo(cenario), undefined, () => new Date().toISOString());
+  if (cenario !== "estoque") return estoque;
+  const peca = (nome: string, tamanho: string | null, preco: number) => ({
+    nome,
+    nome_normalizado: nome.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase(),
+    tamanho,
+    cor: null,
+    preco_produto_novo: preco,
+  });
+  const blusaM = await estoque.contar(peca("Blusa", "M", 5000), 2);
+  const blusaG = await estoque.contar(peca("Blusa", "G", 5000), 6);
+  const calca38 = await estoque.contar(peca("Calça", "38", 9000), 4);
+  const calca40 = await estoque.contar(peca("Calça", "40", 9000), 5);
+  await estoque.criarPeca(peca("Saia", null, 6000));
+  await estoque.atualizarPeca(blusaG.peca_id, { estoque_minimo: 2 });
+  await estoque.atualizarPeca(calca38.peca_id, { estoque_minimo: 3 });
+  await estoque.atualizarPeca(calca40.peca_id, { estoque_minimo: 2 });
+  await estoque.atualizarProduto(blusaM.produto_id, { custo_centavos: 2800 });
+  await estoque.entrada([{ peca_id: blusaG.peca_id, quantidade: 4 }], "entrada", null);
+  const venda = (pecaId: string, quantidade: number, unit: number, descricao: string) => ({
+    lancamento: {
+      tipo: "entrada" as const,
+      natureza: "venda" as const,
+      valor_centavos: quantidade * unit,
+      descricao,
+      forma_pagamento: "pix" as const,
+      pessoa: null,
+      data: hojeBR(),
+    },
+    itens: [{ peca_id: pecaId, quantidade, preco_unit_centavos: unit }],
+  });
+  await estoque.registrarVendas([venda(calca38.peca_id, 2, 9000, "2 calças 38")]);
+  await estoque.registrarVendas([venda(blusaM.peca_id, 3, 5000, "3 blusas M")]);
+  return estoque;
 }
 
 /**
@@ -56,6 +101,22 @@ export function habilidadesDemo(cenario: CenarioDemo): RepositorioHabilidadesMem
       ultima_sugestao_em: null,
       aba_aberta_em: antes,
     });
+  }
+  if (cenario === "estoque") {
+    void habilidades.salvarPerfil({ segmento: "Roupas", marcos: { escondido: true } });
+    for (const habilidade of ["produtos", "estoque"] as const) {
+      void habilidades.salvar({
+        habilidade,
+        ligada: true,
+        ligada_em: "2026-11-20T12:00:00.000Z",
+        origem: "menu",
+        recusas: 0,
+        ultima_recusa_em: null,
+        bloqueada_ate: null,
+        ultima_sugestao_em: null,
+        aba_aberta_em: habilidade === "produtos" ? null : "2026-11-20T12:00:00.000Z",
+      });
+    }
   }
   return habilidades;
 }
@@ -122,8 +183,9 @@ export function dadosDemo(
   ];
   if (cenario === "1") return semana;
   if (cenario === "novo") return [];
+  if (cenario === "estoque") return semana.filter((x) => x.data !== hoje);
 
-  const hojeDoCenario: Record<Exclude<CenarioDemo, "1" | "novo">, (Lancamento & { created_at: string })[]> = {
+  const hojeDoCenario: Record<Exclude<CenarioDemo, "1" | "novo" | "estoque">, (Lancamento & { created_at: string })[]> = {
     varias: [
       l(0, "venda", 50, "pudim", "pix"),
       l(0, "venda", 120, "bolo de chocolate", "pix"),

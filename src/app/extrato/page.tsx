@@ -45,7 +45,7 @@ async function ConteudoExtrato({
   const filtros = lerFiltros(await searchParams, hoje);
   const [caixa, pagina] = await Promise.all([
     montarResumoCaixa(ctx.repo, hoje),
-    montarExtrato(ctx.repo, filtros),
+    montarExtrato(ctx.repo, filtros, null, ctx.estoque),
   ]);
   const query = paraQuery(filtros);
 

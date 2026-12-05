@@ -1,5 +1,5 @@
 import type { ItemCartao } from "./cartao";
-import { habilidade, habilidadesProntas, type Aba, type IdHabilidade } from "./catalogo";
+import { dependentesDe, habilidade, habilidadesProntas, precisaDe, type Aba, type IdHabilidade } from "./catalogo";
 import {
   blocoDeEstado,
   comDesligada,
@@ -28,7 +28,7 @@ import {
  *
  * Modo de segurança ("legado"): se as tabelas não puderem ser lidas (ex.:
  * migração 0005 ainda não aplicada), o app segue como antes: sem
- * boas-vindas, com todas as habilidades prontas ligadas e sem sugestões.
+ * boas-vindas, com as funções que já existiam antes ligadas e sem sugestões.
  * Nada é gravado nesse modo.
  */
 
@@ -54,6 +54,10 @@ export type VisaoHabilidade = {
   frase: string;
   ondeAparece: string;
   ligada: boolean;
+  /** "precisa de Produtos e preços" (função que depende de outra). */
+  precisa?: string;
+  /** Nomes das ligadas que desligam junto com esta. */
+  desligaJunto?: string[];
   /** Aba ligada que a pessoa ainda não abriu: selo "Novo". */
   novo: boolean;
   aba: Aba | null;
@@ -89,11 +93,19 @@ export function criarServicoHabilidades(
       const linhas = new Map(
         habilidadesProntas().map((h) => [h.id, normalizarLinha(porId.get(h.id) ?? linhaNova(h.id), momento)]),
       );
+      // Sem a função de que depende, a dependente não vale como ligada.
+      for (const h of habilidadesProntas()) {
+        const linha = linhas.get(h.id)!;
+        if (h.depende_de && linha.ligada && !linhas.get(h.depende_de)?.ligada) linhas.set(h.id, { ...linha, ligada: false });
+      }
       return { perfil: perfil ? { ...PERFIL_NOVO, ...perfil, marcos: perfil.marcos ?? {} } : { ...PERFIL_NOVO }, linhas, pendentes, legado: false };
     } catch (e) {
       console.error("[habilidades] sem acesso às tabelas; seguindo no modo de segurança", e);
       const linhas = new Map(
-        habilidadesProntas().map((h) => [h.id, { ...linhaNova(h.id), ligada: true, aba_aberta_em: "1970-01-01T00:00:00.000Z" }]),
+        habilidadesProntas().map((h) => [
+          h.id,
+          { ...linhaNova(h.id), ligada: Boolean(h.legada), aba_aberta_em: "1970-01-01T00:00:00.000Z" },
+        ]),
       );
       return { perfil: { ...PERFIL_LEGADO }, linhas, pendentes: [], legado: true };
     }
@@ -112,13 +124,24 @@ export function criarServicoHabilidades(
     return linha;
   }
 
-  async function ligar(id: IdHabilidade, origem: Origem) {
+  /** Liga; a função de que esta depende liga junto (volta em `junto`). */
+  async function ligar(id: IdHabilidade, origem: Origem): Promise<{ jaEstava: boolean; junto: IdHabilidade[] }> {
     const estado = await carregarParaGravar();
     const linha = linhaDe(estado, id);
-    if (linha.ligada) return { jaEstava: true };
+    const base = habilidade(id).depende_de;
+    const junto: IdHabilidade[] = [];
+    if (base && !linhaDe(estado, base).ligada) {
+      await ligar(base, origem);
+      junto.push(base);
+    }
+    if (linha.ligada) return { jaEstava: true, junto };
     await repo.salvar(comLigada(linha, origem, agoraISO()));
-    return { jaEstava: false };
+    return { jaEstava: false, junto };
   }
+
+  /** As dependentes ligadas agora (desligam junto). */
+  const ligadasQueDependem = (estado: EstadoHabilidades, id: IdHabilidade) =>
+    dependentesDe(id).filter((h) => estado.linhas.get(h.id)?.ligada);
 
   return {
     carregar,
@@ -130,7 +153,13 @@ export function criarServicoHabilidades(
         legado,
         habilidades: habilidadesProntas().map((h) => {
           const l = linhas.get(h.id)!;
+          const precisa = precisaDe(h.id);
+          const desligaJunto = dependentesDe(h.id)
+            .filter((d) => linhas.get(d.id)?.ligada)
+            .map((d) => d.nome);
           return {
+            ...(precisa ? { precisa } : {}),
+            ...(desligaJunto.length ? { desligaJunto } : {}),
             id: h.id,
             nome: h.nome,
             frase: h.frase,
@@ -158,7 +187,10 @@ export function criarServicoHabilidades(
     /** Itens do cartão "mostrar habilidades": todas as prontas e se estão ligadas. */
     async itensDoCartao(): Promise<ItemCartao[]> {
       const { linhas } = await carregar();
-      return habilidadesProntas().map((h) => ({ id: h.id, nome: h.nome, frase: h.frase, ligada: linhas.get(h.id)!.ligada }));
+      return habilidadesProntas().map((h) => {
+        const precisa = precisaDe(h.id);
+        return { id: h.id, nome: h.nome, frase: h.frase, ligada: linhas.get(h.id)!.ligada, ...(precisa ? { precisa } : {}) };
+      });
     },
 
     /** Pedido do agente para sugerir. Nunca liga: só registra e devolve o cartão. */
@@ -170,6 +202,7 @@ export function criarServicoHabilidades(
         motivo,
         jaSugeriuNestaResposta,
         pendentes: estado.pendentes,
+        baseLigada: estado.linhas.get(habilidade(id).depende_de ?? id)?.ligada,
       });
       if (!decisao.ok) return decisao;
       await repo.salvar(comSugestao(linha, momento));
@@ -193,22 +226,33 @@ export function criarServicoHabilidades(
       }
       await repo.salvarPerfil({ ignoradas_seguidas: comResposta(estado.perfil).ignoradas_seguidas });
       if (aceitou) {
-        if (!linha.ligada) await repo.salvar(comLigada(linha, "sugestao", momento));
-        return { ligada: true };
+        const { junto } = await ligar(id, "sugestao");
+        return { ligada: true, junto };
       }
       if (!linha.ligada) await repo.salvar(comRecusa(linha, momento));
-      return { ligada: linha.ligada };
+      return { ligada: linha.ligada, junto: [] as IdHabilidade[] };
     },
 
     /** Pedido explícito, boas-vindas ou menu: liga em qualquer estado. */
     ligar,
 
+    /** Desliga; as que dependem desta desligam junto (os dados ficam). */
     async desligar(id: IdHabilidade) {
       const estado = await carregarParaGravar();
       const linha = linhaDe(estado, id);
-      if (!linha.ligada) return { jaEstava: true };
+      const junto: IdHabilidade[] = [];
+      for (const d of ligadasQueDependem(estado, id)) {
+        await repo.salvar(comDesligada(linhaDe(estado, d.id)));
+        junto.push(d.id);
+      }
+      if (!linha.ligada) return { jaEstava: true, junto };
       await repo.salvar(comDesligada(linha));
-      return { jaEstava: false };
+      return { jaEstava: false, junto };
+    },
+
+    /** Nomes das ligadas que desligariam junto com `id` (para a pergunta de confirmação). */
+    async dependentesLigadas(id: IdHabilidade): Promise<string[]> {
+      return ligadasQueDependem(await carregar(), id).map((h) => h.nome);
     },
 
     async definirSugestoes(ligadas: boolean) {

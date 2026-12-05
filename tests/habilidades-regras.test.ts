@@ -166,6 +166,8 @@ describe("bloco de estado para o agente", () => {
     new Map([
       ["fiado" as const, fiado],
       ["extrato_completo" as const, linhaNova("extrato_completo")],
+      ["produtos" as const, linhaNova("produtos")],
+      ["estoque" as const, linhaNova("estoque")],
     ]);
 
   test("disponível, com quando ajuda", () => {

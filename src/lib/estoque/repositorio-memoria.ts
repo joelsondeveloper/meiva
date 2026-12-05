@@ -1,0 +1,307 @@
+import type { RepositorioMemoria } from "@/lib/agente/repositorio-memoria";
+import type { Lancamento } from "@/lib/interpreter/schema";
+import { aoAnular, aoChegar, aoContar, aoCorrigir, aoRestaurar, aoVender, aplicar, contadaNaCorrecao, podeAjustar, type Passo } from "./efeitos";
+import {
+  ErroEstoque,
+  ErroNomeRepetido,
+  type CamposPeca,
+  type CamposProduto,
+  type EfeitoPeca,
+  type ItemEntrada,
+  type ItemNovo,
+  type ItemVenda,
+  type Movimento,
+  type Peca,
+  type Produto,
+  type RefPeca,
+  type RepositorioEstoque,
+  type VendaNova,
+} from "./tipos";
+
+type Dono<T> = T & { user_id: string };
+type ItemGuardado = Omit<ItemVenda, "produto_id" | "produto_nome" | "tamanho" | "cor">;
+
+/** "Banco" em memória do estoque, compartilhado por várias contas (como o RLS). */
+export class BancoEstoqueMemoria {
+  produtos: Dono<Produto>[] = [];
+  pecas: Dono<Peca>[] = [];
+  itens: Dono<ItemGuardado>[] = [];
+  movimentos: Dono<Movimento>[] = [];
+  seq = 0;
+}
+
+type Garantia = { peca: Dono<Peca>; produto_criado: boolean; peca_criada: boolean };
+
+const semDono = <T extends { user_id: string }>({ user_id: _u, ...resto }: T) => {
+  void _u;
+  return resto;
+};
+
+/** Mesmo contrato e mesmas regras das funções da migração 0007. Testes e demonstração. */
+export class RepositorioEstoqueMemoria implements RepositorioEstoque {
+  constructor(
+    private readonly lancamentos: RepositorioMemoria,
+    readonly banco: BancoEstoqueMemoria = new BancoEstoqueMemoria(),
+    /** Relógio dos movimentos (a demonstração usa datas de verdade). */
+    public agora: () => string = () => new Date(Date.UTC(2026, 0, 1, 0, 0, this.banco.seq)).toISOString(),
+  ) {}
+
+  private get userId() {
+    return this.lancamentos.userId;
+  }
+
+  private id() {
+    return `00000000-0000-4000-9000-${String(++this.banco.seq).padStart(12, "0")}`;
+  }
+
+  private meus<T extends { user_id: string }>(lista: T[]): T[] {
+    return lista.filter((x) => x.user_id === this.userId);
+  }
+
+  private produto(id: string) {
+    return this.meus(this.banco.produtos).find((p) => p.id === id);
+  }
+
+  private peca(id: string) {
+    return this.meus(this.banco.pecas).find((p) => p.id === id);
+  }
+
+  private garantir(ref: RefPeca): Garantia {
+    if ("peca_id" in ref) {
+      const peca = this.peca(ref.peca_id);
+      if (!peca) throw new ErroEstoque("peça não encontrada");
+      return { peca, produto_criado: false, peca_criada: false };
+    }
+    let produto: Dono<Produto> | undefined;
+    let produto_criado = false;
+    if ("produto_id" in ref) {
+      produto = this.produto(ref.produto_id);
+      if (!produto) throw new ErroEstoque("produto não encontrado");
+    } else {
+      produto = this.meus(this.banco.produtos).find((p) => p.nome_normalizado === ref.nome_normalizado && !p.arquivado_em);
+      if (!produto) {
+        produto = {
+          id: this.id(),
+          nome: ref.nome,
+          nome_normalizado: ref.nome_normalizado,
+          preco_centavos: ref.preco_produto_novo ?? null,
+          custo_centavos: null,
+          arquivado_em: null,
+          criado_em: this.agora(),
+          user_id: this.userId,
+        };
+        this.banco.produtos.push(produto);
+        produto_criado = true;
+      }
+    }
+    produto.preco_centavos ??= ref.preco_produto_novo ?? null;
+    let peca = this.meus(this.banco.pecas).find(
+      (p) => p.produto_id === produto.id && p.tamanho === ref.tamanho && p.cor === ref.cor,
+    );
+    const peca_criada = !peca;
+    if (!peca) {
+      peca = {
+        id: this.id(),
+        produto_id: produto.id,
+        tamanho: ref.tamanho,
+        cor: ref.cor,
+        preco_centavos: null,
+        contagem: null,
+        estoque_minimo: null,
+        conferir: false,
+        user_id: this.userId,
+      };
+      this.banco.pecas.push(peca);
+    }
+    return { peca, produto_criado, peca_criada };
+  }
+
+  private mover(passo: Passo, lancamentoId: string | null) {
+    const peca = this.peca(passo.peca_id)!;
+    Object.assign(peca, aplicar(peca.contagem, peca.conferir, passo));
+    this.banco.movimentos.push({
+      id: this.id(),
+      peca_id: passo.peca_id,
+      tipo: passo.tipo,
+      quantidade: passo.quantidade,
+      contado: passo.contado,
+      lancamento_id: lancamentoId,
+      observacao: null,
+      criado_em: this.agora(),
+      user_id: this.userId,
+    });
+  }
+
+  private efeito(g: Garantia, passo: Pick<Passo, "quantidade" | "contado">, antes: number | null, lancamentoId: string | null): EfeitoPeca {
+    const produto = this.produto(g.peca.produto_id)!;
+    return {
+      peca_id: g.peca.id,
+      produto_id: produto.id,
+      produto_nome: produto.nome,
+      tamanho: g.peca.tamanho,
+      cor: g.peca.cor,
+      preco_centavos: g.peca.preco_centavos ?? produto.preco_centavos,
+      quantidade: passo.quantidade,
+      contada: passo.contado,
+      antes,
+      contagem: g.peca.contagem,
+      estoque_minimo: g.peca.estoque_minimo,
+      produto_criado: g.produto_criado,
+      peca_criada: g.peca_criada,
+      lancamento_id: lancamentoId,
+    };
+  }
+
+  private existente(pecaId: string): Garantia {
+    return { peca: this.peca(pecaId)!, produto_criado: false, peca_criada: false };
+  }
+
+  private passoComEfeito(passo: Passo, lancamentoId: string | null, g = this.existente(passo.peca_id)): EfeitoPeca {
+    const antes = g.peca.contagem;
+    this.mover(passo, lancamentoId);
+    return this.efeito(g, passo, antes, lancamentoId);
+  }
+
+  private vender(lancamentoId: string, item: ItemNovo): EfeitoPeca {
+    const g = this.garantir(item);
+    const passo = aoVender(g.peca.id, g.peca.contagem, item.quantidade);
+    this.banco.itens.push({
+      id: this.id(),
+      lancamento_id: lancamentoId,
+      peca_id: g.peca.id,
+      quantidade: item.quantidade,
+      preco_unit_centavos: item.preco_unit_centavos,
+      contada: passo.contado,
+      user_id: this.userId,
+    });
+    return this.passoComEfeito(passo, lancamentoId, g);
+  }
+
+  private itensDo(lancamentoId: string) {
+    return this.meus(this.banco.itens).filter((i) => i.lancamento_id === lancamentoId);
+  }
+
+  async listar() {
+    const pecas = this.meus(this.banco.pecas);
+    return this.meus(this.banco.produtos).map((p) => ({
+      ...semDono(p),
+      pecas: pecas.filter((x) => x.produto_id === p.id).map(semDono),
+    }));
+  }
+
+  async itensDe(ids: readonly string[]): Promise<ItemVenda[]> {
+    return this.meus(this.banco.itens)
+      .filter((i) => ids.includes(i.lancamento_id))
+      .map((i) => {
+        const peca = this.peca(i.peca_id)!;
+        const produto = this.produto(peca.produto_id)!;
+        return { ...semDono(i), produto_id: produto.id, produto_nome: produto.nome, tamanho: peca.tamanho, cor: peca.cor };
+      });
+  }
+
+  async movimentos(pecaIds: readonly string[], limite: number) {
+    return this.meus(this.banco.movimentos)
+      .filter((m) => pecaIds.includes(m.peca_id))
+      .reverse()
+      .slice(0, limite)
+      .map(semDono);
+  }
+
+  async registrarVendas(vendas: readonly VendaNova[]) {
+    const criados = await this.lancamentos.inserir(vendas.map((v) => v.lancamento));
+    const efeitos = vendas.flatMap((v, i) => v.itens.map((item) => this.vender(criados[i].id, item)));
+    return { criados, efeitos };
+  }
+
+  async vincularItens(lancamentoId: string, itens: readonly ItemNovo[]) {
+    const l = await this.lancamentos.buscarPorId(lancamentoId);
+    if (!l || l.anulado_em || l.natureza !== "venda") return null;
+    return { efeitos: itens.map((i) => this.vender(lancamentoId, i)) };
+  }
+
+  async anularVenda(id: string) {
+    const lancamento = await this.lancamentos.anular(id);
+    if (!lancamento) return null;
+    return { lancamento, efeitos: aoAnular(this.itensDo(id)).map((p) => this.passoComEfeito(p, id)) };
+  }
+
+  async restaurarVenda(id: string) {
+    const lancamento = await this.lancamentos.restaurar(id);
+    if (!lancamento) return null;
+    return { lancamento, efeitos: aoRestaurar(this.itensDo(id)).map((p) => this.passoComEfeito(p, id)) };
+  }
+
+  async substituirVenda(id: string, novo: Lancamento, itens: readonly ItemNovo[]) {
+    const feito = await this.lancamentos.substituir(id, novo);
+    if (!feito) return null;
+    const antigos = this.itensDo(id);
+    const garantias = new Map<string, Garantia>();
+    const novos = itens.map((item) => {
+      const g = this.garantir(item);
+      garantias.set(g.peca.id, g);
+      const guardado = {
+        id: this.id(),
+        lancamento_id: feito.criado.id,
+        peca_id: g.peca.id,
+        quantidade: item.quantidade,
+        preco_unit_centavos: item.preco_unit_centavos,
+        contada: contadaNaCorrecao(antigos, g.peca.id, g.peca.contagem),
+        user_id: this.userId,
+      };
+      this.banco.itens.push(guardado);
+      return guardado;
+    });
+    const efeitos = aoCorrigir(antigos, novos).map((p) => this.passoComEfeito(p, feito.criado.id, garantias.get(p.peca_id)));
+    return { ...feito, efeitos };
+  }
+
+  async entrada(itens: readonly ItemEntrada[], tipo: "entrada" | "devolucao", despesa: Lancamento | null) {
+    const [criada] = despesa ? await this.lancamentos.inserir([despesa]) : [];
+    const efeitos = itens.map((item) => {
+      const g = this.garantir(item);
+      return this.passoComEfeito(aoChegar(g.peca.id, g.peca.contagem, item.quantidade, tipo), criada?.id ?? null, g);
+    });
+    return { despesa: criada ?? null, efeitos };
+  }
+
+  async contar(ref: RefPeca, contagem: number) {
+    const g = this.garantir(ref);
+    const antes = g.peca.contagem;
+    const passo = aoContar(g.peca.id, antes, contagem);
+    // Começar a contar: o movimento define a contagem (não há de onde somar).
+    g.peca.contagem ??= 0;
+    this.mover(passo, null);
+    g.peca.conferir = false;
+    return this.efeito(g, passo, antes, null);
+  }
+
+  async ajustar(pecaId: string, delta: number) {
+    const peca = this.peca(pecaId);
+    if (!peca || !podeAjustar(peca.contagem, delta)) return null;
+    return this.passoComEfeito({ peca_id: pecaId, tipo: "ajuste", quantidade: delta, contado: true }, null);
+  }
+
+  async criarPeca(ref: RefPeca) {
+    const g = this.garantir(ref);
+    return this.efeito(g, { quantidade: 0, contado: false }, null, null);
+  }
+
+  async atualizarProduto(id: string, campos: CamposProduto) {
+    const p = this.produto(id);
+    if (!p) return null;
+    const nome = campos.nome_normalizado ?? p.nome_normalizado;
+    const ficaAtivo = campos.arquivado_em === undefined ? !p.arquivado_em : campos.arquivado_em === null;
+    if (ficaAtivo && this.meus(this.banco.produtos).some((x) => x.id !== id && !x.arquivado_em && x.nome_normalizado === nome)) {
+      throw new ErroNomeRepetido();
+    }
+    Object.assign(p, campos);
+    return semDono(p);
+  }
+
+  async atualizarPeca(id: string, campos: CamposPeca) {
+    const p = this.peca(id);
+    if (!p) return null;
+    Object.assign(p, campos);
+    return semDono(p);
+  }
+}

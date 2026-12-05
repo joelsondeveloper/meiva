@@ -15,8 +15,8 @@
  * pessoa nem para o agente.
  */
 
-/** Ids possíveis. As futuras ('precos_salvos', 'estoque') entram aqui quando forem começadas. */
-export type IdHabilidade = "fiado" | "extrato_completo";
+/** Ids possíveis. As futuras entram aqui quando forem começadas. */
+export type IdHabilidade = "fiado" | "extrato_completo" | "produtos" | "estoque";
 
 export type Aba = {
   href: string;
@@ -44,6 +44,13 @@ export type Habilidade = {
   rota?: string;
   /** false = ainda não existe a tela: não aparece para ninguém. */
   pronta: boolean;
+  /**
+   * Só funciona com esta outra ligada: ligar esta liga a outra junto, desligar
+   * a outra desliga esta, e o agente não sugere esta antes daquela.
+   */
+  depende_de?: IdHabilidade;
+  /** Já existia antes das habilidades: fica ligada no modo de segurança. */
+  legada?: boolean;
 };
 
 export const HABILIDADES: readonly Habilidade[] = [
@@ -58,6 +65,7 @@ export const HABILIDADES: readonly Habilidade[] = [
     ondeAparece: "na aba Fiados",
     aba: { href: "/fiados", rotulo: "Fiados" },
     pronta: true,
+    legada: true,
   },
   {
     id: "extrato_completo",
@@ -73,6 +81,31 @@ export const HABILIDADES: readonly Habilidade[] = [
     aba: null,
     rota: "/extrato",
     pronta: true,
+    legada: true,
+  },
+  {
+    id: "produtos",
+    nome: "Produtos e preços",
+    nomeComArtigo: "os Produtos e preços",
+    tituloDesligada: "Produtos e preços está desligado",
+    frase: "O produto nasce da venda e o preço fica guardado para a próxima.",
+    quandoAjuda:
+      "A pessoa repete o mesmo produto e preço, pergunta quanto custa algo ou quer não ter que dizer o preço toda vez.",
+    ondeAparece: "na aba Produtos",
+    aba: { href: "/produtos", rotulo: "Produtos" },
+    pronta: true,
+  },
+  {
+    id: "estoque",
+    nome: "Estoque",
+    nomeComArtigo: "o Estoque",
+    tituloDesligada: "O Estoque está desligado",
+    frase: "Conta as peças: baixa quando vende, soma quando chega e avisa o que está acabando.",
+    quandoAjuda: "A pessoa fala de reposição, de mercadoria que chegou ou acabou, ou pergunta quantas peças tem.",
+    ondeAparece: "na aba Produtos",
+    aba: null,
+    pronta: true,
+    depende_de: "produtos",
   },
 ];
 
@@ -80,7 +113,7 @@ export const HABILIDADES: readonly Habilidade[] = [
  * Ordem FIXA das abas: uma aba ligada sempre entra no mesmo lugar e nunca
  * troca de posição. "Mais" é sempre a última.
  */
-export const ORDEM_DAS_ABAS: readonly string[] = ["/", "/resumo", "/fiados", "/ferramentas"];
+export const ORDEM_DAS_ABAS: readonly string[] = ["/", "/resumo", "/fiados", "/produtos", "/ferramentas"];
 
 const PORTA = new Map(HABILIDADES.map((h) => [h.id, h]));
 
@@ -92,6 +125,15 @@ export function habilidade(id: IdHabilidade): Habilidade {
 
 /** As que a pessoa pode ver, ligar e desligar. */
 export const habilidadesProntas = (): Habilidade[] => HABILIDADES.filter((h) => h.pronta);
+
+/** As que só funcionam com `id` ligada. */
+export const dependentesDe = (id: IdHabilidade): Habilidade[] => habilidadesProntas().filter((h) => h.depende_de === id);
+
+/** "precisa de Produtos e preços", ou null. */
+export const precisaDe = (id: IdHabilidade): string | null => {
+  const base = habilidade(id).depende_de;
+  return base ? `precisa de ${habilidade(base).nome}` : null;
+};
 
 export function ehIdHabilidade(v: unknown): v is IdHabilidade {
   return typeof v === "string" && PORTA.has(v as IdHabilidade);

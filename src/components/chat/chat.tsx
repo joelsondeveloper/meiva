@@ -37,9 +37,11 @@ import {
   historicoParaApi,
   lerConversa,
   limparConversa,
+  marcarContadas,
   marcarDesfeito,
   marcarSugestoesRespondidas,
   novoId,
+  responderPergunta,
 } from "@/lib/chat/conversa";
 import {
   lerRespostaFiado,
@@ -54,6 +56,7 @@ import { PERFIL_NOVO } from "@/lib/habilidades/tipos";
 import { formatarCentavos } from "@/lib/formatacao";
 import type { Correcao } from "@/lib/lancamentos/acoes";
 import type { ResumoCaixa } from "@/lib/lancamentos/saldo";
+import { informarContagemDaPeca, salvarPeca, salvarProduto, vincularVenda } from "@/lib/estoque/cliente";
 import type { LancamentoSalvo } from "@/lib/lancamentos/tipos";
 import { AvisoDesfazer, type Aviso } from "./aviso-desfazer";
 import { BoasVindas } from "./boas-vindas";
@@ -63,6 +66,7 @@ import { ExtratoHoje } from "./extrato-hoje";
 import { FolhaAcoes } from "./folha-acoes";
 import { juntarAoCampo } from "@/lib/chat/audio";
 import { BolhaAnotando, BolhaMensagem } from "./mensagens";
+import type { Toque } from "./perguntas";
 import { AvisoAcimaDoCampo, BotaoDoCampo, StatusNoCampo, acaoDoBotao, useGravador } from "./microfone";
 import { PainelCaixa } from "./painel-caixa";
 
@@ -231,16 +235,19 @@ export function Chat() {
     const m = mensagens.find((x) => x.id === mensagemId);
     if (!m || m.autor !== "meiva" || m.tipo !== "resposta" || m.cartao?.tipo !== "sugestao") return;
     const h = habilidade(m.cartao.habilidade);
+    const base = h.depende_de ? habilidade(h.depende_de) : null;
+    const ligaBase = base !== null && !visao?.habilidades.find((x) => x.id === base.id)?.ligada;
+    const oQue = ligaBase ? `${h.nomeComArtigo} e ${base.nomeComArtigo}` : h.nomeComArtigo;
     try {
       setVisao(await responderSugestao(h.id, aceitou));
       atualizarCartao(mensagemId, (c) => ({ ...c, resposta: aceitou ? "aceitou" : "recusou" }) as typeof c);
-      anotarNota(aceitou ? `A pessoa tocou em "Sim, quero": ${h.nomeComArtigo} foram ligados.` : `A pessoa tocou em "Agora não" para ${h.nomeComArtigo}.`);
+      anotarNota(aceitou ? `A pessoa tocou em "Sim, quero": ${oQue} foram ligados.` : `A pessoa tocou em "Agora não" para ${h.nomeComArtigo}.`);
       adicionar({
         id: novoId(),
         autor: "meiva",
         tipo: "resposta",
         texto: aceitou
-          ? `Pronto, liguei ${h.nomeComArtigo}.${h.aba ? ` A aba ${h.aba.rotulo} já está na barra.` : ` Está ${h.ondeAparece}.`}`
+          ? `Pronto, liguei ${oQue}.${h.aba ? ` A aba ${h.aba.rotulo} já está na barra.` : ` Está ${h.ondeAparece}.`}`
           : "Tudo bem! Se precisar, é só me pedir.",
         lancamentos: [],
         desfeitos: [],
@@ -248,6 +255,50 @@ export function Chat() {
       if (aceitou) router.refresh();
     } catch (err) {
       setAviso({ id: novoId(), texto: textoDoErro(err) });
+    }
+  }
+
+  /** Botões das perguntas de produtos e estoque. Erro sobe para o cartão mostrar. */
+  async function responderDoEstoque(mensagemId: string, perguntaId: string, t: Toque) {
+    const m = mensagens.find((x) => x.id === mensagemId);
+    if (!m || m.autor !== "meiva" || m.tipo !== "resposta") return;
+    const p = m.estoque?.perguntas.find((x) => x.id === perguntaId);
+    if (!p || p.resposta !== null) return;
+
+    if (p.tipo === "contagem") {
+      if (t.acao !== "informar") {
+        responderPergunta(mensagemId, perguntaId, "depois");
+        anotarNota(`Pela tela, a pessoa deixou para contar ${p.nome} depois.`);
+        return;
+      }
+      const { eco } = await informarContagemDaPeca(p.pecaId, t.contagem);
+      responderPergunta(mensagemId, perguntaId, t.contagem, eco ? { ecos: [{ lancamentoId: null, texto: eco }] } : {});
+      anotarNota(`Pela tela, a pessoa informou que tem ${t.contagem} ${p.nome}. A contagem já foi salva.`);
+    } else if (p.tipo === "preco") {
+      if (t.acao === "atualizar") {
+        const campos = { preco_centavos: p.precoNovo };
+        await (p.pecaId ? salvarPeca(p.pecaId, campos) : salvarProduto(p.produtoId, campos));
+      }
+      responderPergunta(mensagemId, perguntaId, t.acao === "atualizar" ? "atualizado" : "so_desta_vez");
+      anotarNota(
+        t.acao === "atualizar"
+          ? `Pela tela, a pessoa atualizou o preço guardado para ${formatarCentavos(p.precoNovo)}.`
+          : "Pela tela, a pessoa manteve o preço guardado (o valor diferente foi só desta vez).",
+      );
+    } else {
+      const mesmo = t.acao === "mesmo";
+      const feito = await vincularVenda({
+        lancamentoId: p.lancamentoId,
+        produtoId: mesmo ? p.candidato.id : null,
+        nome: mesmo ? p.candidato.nome : p.falado,
+        tamanho: p.tamanho,
+        cor: p.cor,
+        quantidade: p.quantidade,
+        precoUnit: p.precoUnit,
+      });
+      responderPergunta(mensagemId, perguntaId, mesmo ? "mesmo" : "novo", feito);
+      anotarNota(`Pela tela, a pessoa disse que “${p.falado}” ${mesmo ? `é ${p.candidato.nome}` : "é outro produto"}. A venda já foi ligada.`);
+      void recarregarResumo();
     }
   }
 
@@ -335,7 +386,9 @@ export function Chat() {
         lancamentos: res.lancamentosCriados,
         desfeitos: [],
         ...(res.cartao ? { cartao: res.cartao } : {}),
+        ...(res.estoque && (res.estoque.ecos.length || res.estoque.perguntas.length) ? { estoque: res.estoque } : {}),
       });
+      if (res.contadas?.length) marcarContadas(res.contadas);
       for (const r of res.respondidas ?? []) marcarSugestoesRespondidas(r.habilidade, r.aceitou);
       if (res.habilidadesMudaram) router.refresh();
       // Boas-vindas em andamento ou função ligada/desligada: perfil de novo. Senão, só os marcos.
@@ -370,7 +423,7 @@ export function Chat() {
     anotarNota(`Anulado pela tela: ${descrever(l)}. Não conta mais no caixa.`);
     setAviso({
       id: novoId(),
-      texto: "Lançamento anulado.",
+      texto: ["Lançamento anulado.", ...(res.pecas ?? [])].join(" "),
       onDesfazer: () => void restaurar(res.lancamento, { comAviso: false }),
     });
   }
@@ -382,7 +435,8 @@ export function Chat() {
       trocarNoDia(res.lancamento);
       mostrarResumo(res.resumo);
       anotarNota(`Restaurado pela tela: ${descrever(l)}. Voltou a contar no caixa.`);
-      setAviso(comAviso ? { id: novoId(), texto: "Lançamento restaurado. Voltou a contar no caixa." } : null);
+      const texto = ["Lançamento restaurado. Voltou a contar no caixa.", ...(res.pecas ?? [])].join(" ");
+      setAviso(comAviso ? { id: novoId(), texto } : null);
     } catch (err) {
       setAviso({ id: novoId(), texto: textoDoErro(err) });
     } finally {
@@ -536,6 +590,7 @@ export function Chat() {
                       caixaAgora={m.id === ultimoComprovanteId ? (resumo?.dia.saldo ?? null) : null}
                       onResponderSugestao={responderCartao}
                       onFuncoesMudaram={funcoesMudaram}
+                      onResponderPergunta={responderDoEstoque}
                     />
                   </li>
                 ))}

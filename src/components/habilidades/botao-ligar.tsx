@@ -34,10 +34,13 @@ export function EstadoLigada({ ligada }: { ligada: boolean }) {
 export function BotaoLigarDesligar({
   id,
   ligada,
+  desligaJunto = [],
   onMudou,
 }: {
   id: IdHabilidade;
   ligada: boolean;
+  /** Nomes das funções ligadas que dependem desta (desligam junto). */
+  desligaJunto?: string[];
   onMudou: (visao: Visao) => void;
 }) {
   const [confirmando, setConfirmando] = useState(false);
@@ -69,7 +72,8 @@ export function BotaoLigarDesligar({
     return (
       <div role="group" aria-label={`Desligar ${h.nome}`} className="flex flex-col gap-3">
         <p ref={confirmarRef} tabIndex={-1} className="font-bold outline-none">
-          Vou esconder {h.nomeComArtigo}. Os registros ficam guardados.
+          Vou esconder {h.nomeComArtigo}.
+          {desligaJunto.length > 0 && ` ${desligaJunto.join(" e ")} precisa dessa função e desliga junto.`} Os registros ficam guardados.
         </p>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={BOTAO_CHEIO} aria-busy={ocupado || undefined} disabled={ocupado} onClick={() => void mudar("desligar")}>

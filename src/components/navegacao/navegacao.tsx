@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, type ComponentType } from "react";
-import { IconeConversa, IconeFiados, IconeMais, IconeResumo } from "@/components/icones";
+import { IconeConversa, IconeFiados, IconeMais, IconeProdutos, IconeResumo } from "@/components/icones";
 import { Marca } from "@/components/marca";
 import { PAGINA_ENTRAR } from "@/lib/auth/rotas";
 import { marcarAbaAberta } from "@/lib/chat/api";
@@ -13,6 +13,7 @@ const ICONES: Record<string, ComponentType<{ className?: string }>> = {
   "/": IconeConversa,
   "/resumo": IconeResumo,
   "/fiados": IconeFiados,
+  "/produtos": IconeProdutos,
   "/ferramentas": IconeMais,
 };
 
@@ -35,6 +36,11 @@ function SeloNovo({ className = "" }: { className?: string }) {
       Novo
     </span>
   );
+}
+
+/** O lugar da barra enquanto o endereço ainda não é conhecido (nada pula quando ela chega). */
+export function NavegacaoReservada() {
+  return <div aria-hidden="true" className="hidden h-dvh w-64 shrink-0 border-r border-borda bg-superficie lg:block" />;
 }
 
 /**
@@ -72,6 +78,7 @@ export function Navegacao({ abas }: { abas: AbaNavegacao[] | null }) {
   if (pathname === PAGINA_ENTRAR) return null;
 
   const lista = abas ?? [];
+  const cheia = lista.length > 4;
   const principais = lista.filter((a) => a.href !== "/ferramentas");
   const mais = lista.find((a) => a.href === "/ferramentas");
 
@@ -121,15 +128,13 @@ export function Navegacao({ abas }: { abas: AbaNavegacao[] | null }) {
         data-abas
         className="fixed inset-x-0 bottom-0 z-20 border-t border-borda bg-superficie pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
-        <ul
-          className="mx-auto grid h-18 max-w-lg px-1"
-          style={{ gridTemplateColumns: `repeat(${Math.max(lista.length, 1)}, minmax(0, 1fr))` }}
-        >
+        {/* Até 4 abas, colunas iguais. Com 5, cada uma ocupa o que o rótulo pede, para caber em 320 px. */}
+        <ul className={`mx-auto flex h-18 max-w-lg px-1 ${cheia ? "max-[359px]:px-0 max-[359px]:tracking-tight" : ""}`}>
           {lista.map((a) => {
             const atual = ativa(pathname, a.href);
             const Icone = ICONES[a.href] ?? IconeMais;
             return (
-              <li key={a.href} className="flex min-w-0">
+              <li key={a.href} className={`flex ${cheia ? "flex-auto" : "min-w-0 flex-1"}`}>
                 <Link
                   href={a.href}
                   aria-current={atual ? "page" : undefined}
@@ -140,7 +145,10 @@ export function Navegacao({ abas }: { abas: AbaNavegacao[] | null }) {
                 >
                   <span className="relative">
                     <Icone className="size-6" />
-                    {a.novo && <SeloNovo className="absolute -top-2.5 left-[calc(100%-0.375rem)] z-10" />}
+                    {a.novo && (
+                      // Com a barra cheia, o selo fica em cima do ícone para não cobrir a aba vizinha.
+                      <SeloNovo className={`absolute z-10 ${cheia ? "-top-7 left-1/2 -translate-x-1/2" : "-top-2.5 left-[calc(100%-0.375rem)]"}`} />
+                    )}
                   </span>
                   {a.rotulo}
                   {a.novo && <span className="sr-only"> (novo)</span>}

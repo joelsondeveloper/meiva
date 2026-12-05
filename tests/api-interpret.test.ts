@@ -67,6 +67,7 @@ describe("POST /api/interpret", () => {
     expect(mAgente).toHaveBeenCalledWith({
       mensagens: [user("vendi 3 blusas a 50 no pix")],
       repositorio: expect.objectContaining({ userId: USUARIO_A }),
+      estoque: expect.anything(),
       habilidades: expect.anything(),
     });
   });

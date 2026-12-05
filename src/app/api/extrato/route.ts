@@ -23,7 +23,7 @@ export async function GET(request: Request): Promise<Response> {
 
   try {
     return Response.json(
-      await montarExtrato(ctx.repo, filtros, ehData(antes) ? antes : null),
+      await montarExtrato(ctx.repo, filtros, ehData(antes) ? antes : null, ctx.estoque),
     );
   } catch (e) {
     console.error(e);

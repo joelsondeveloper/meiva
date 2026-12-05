@@ -13,6 +13,7 @@ import { TotaisDoPeriodo } from "@/components/extrato/lista-extrato";
 import { HabilidadeDesligada } from "@/components/habilidades/habilidade-desligada";
 import { contextoDaPagina } from "@/lib/auth/pagina";
 import { hojeBR } from "@/lib/datas";
+import { anexarItens } from "@/lib/estoque/com-estoque";
 import {
   agruparPorDia,
   dataCompleta,
@@ -77,7 +78,7 @@ async function ConteudoImprimir({
   const filtros = lerFiltros(await searchParams, hoje);
   const [caixa, filtrados] = await Promise.all([
     montarResumoCaixa(ctx.repo, hoje),
-    listarFiltrados(ctx.repo, filtros),
+    listarFiltrados(ctx.repo, filtros).then((l) => anexarItens(ctx.estoque, l)),
   ]);
   const dias = agruparPorDia(filtrados);
   const outros = descreverFiltros(filtros);

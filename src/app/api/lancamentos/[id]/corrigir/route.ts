@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { anexarItens } from "@/lib/estoque/com-estoque";
 import { contextoDaRequisicao, respostaNaoAutorizado } from "@/lib/auth/contexto";
 import { hojeBR } from "@/lib/datas";
 import { CorrecaoSchema, corrigirLancamento } from "@/lib/lancamentos/acoes";
@@ -40,7 +41,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/lancamentos
   try {
     const r = await corrigirLancamento(repo, id, corpo.data, hojeBR());
     if (!r.ok) return Response.json({ error: r.mensagem }, { status: STATUS[r.motivo] });
-    const body: RespostaCorrigir = { anulado: r.anulado, criado: r.criado, resumo: await montarResumoCaixa(repo) };
+    const [anulado, criado] = await anexarItens(sessao.estoque, [r.anulado, r.criado]);
+    const body: RespostaCorrigir = { anulado, criado, resumo: await montarResumoCaixa(repo) };
     return Response.json(body);
   } catch (e) {
     console.error(e);

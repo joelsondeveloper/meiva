@@ -315,3 +315,11 @@ export const IconeFiltro = (p: P) => (
     <path d="M4 5h16l-6 7v6l-4 2v-8z" />
   </Icone>
 );
+
+/** Produtos: etiqueta de preço. */
+export const IconeProdutos = (p: P) => (
+  <Icone {...p}>
+    <path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z" />
+    <path d="M7.5 7.5h.01" />
+  </Icone>
+);

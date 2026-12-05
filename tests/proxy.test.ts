@@ -51,6 +51,12 @@ describe("proxy: sem sessão", () => {
     expect(rotasDeApi().sort()).toEqual(
       [
         "/api/boas-vindas",
+        "/api/estoque/vincular",
+        "/api/pecas/00000000-0000-4000-8000-000000000001",
+        "/api/pecas/00000000-0000-4000-8000-000000000001/contagem",
+        "/api/produtos",
+        "/api/produtos/00000000-0000-4000-8000-000000000001",
+        "/api/produtos/00000000-0000-4000-8000-000000000001/pecas",
         "/api/extrato",
         "/api/extrato/csv",
         "/api/habilidades/00000000-0000-4000-8000-000000000001",

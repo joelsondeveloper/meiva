@@ -82,7 +82,12 @@ export async function POST(request: Request): Promise<Response> {
   const inicio = new Date().toISOString();
   let saida: Omit<SaidaAgente, "chamadas"> & Partial<Pick<SaidaAgente, "chamadas">>;
   try {
-    saida = await agente({ mensagens: corpo.data.mensagens, repositorio: ctx.repo, habilidades: ctx.habilidades });
+    saida = await agente({
+      mensagens: corpo.data.mensagens,
+      repositorio: ctx.repo,
+      habilidades: ctx.habilidades,
+      estoque: ctx.estoque,
+    });
   } catch (e) {
     console.error(e);
     if (e instanceof ErroAgente && e.lancamentosCriados.length > 0) {
@@ -103,6 +108,8 @@ export async function POST(request: Request): Promise<Response> {
       cartao: saida.cartao ?? null,
       habilidadesMudaram: saida.habilidadesMudaram ?? false,
       respondidas: saida.respondidas ?? [],
+      estoque: saida.estoque,
+      ...(saida.contadas?.length ? { contadas: saida.contadas } : {}),
       marcos,
     };
     return Response.json(body);

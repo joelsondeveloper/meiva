@@ -1,3 +1,5 @@
+import { anexarItens } from "@/lib/estoque/com-estoque";
+import type { RepositorioEstoque } from "@/lib/estoque/tipos";
 import { rotuloDoLancamento } from "@/lib/chat/categoria";
 import { FUSO_BR } from "@/lib/datas";
 import { calcularSaldo } from "@/lib/lancamentos/saldo";
@@ -183,8 +185,13 @@ export async function montarExtrato(
   repo: RepositorioLancamentos,
   f: FiltrosExtrato,
   antes: string | null = null,
+  estoque?: RepositorioEstoque,
 ): Promise<PaginaExtrato> {
-  return paginar(await listarFiltrados(repo, f), antes);
+  const pagina = paginar(await listarFiltrados(repo, f), antes);
+  if (!estoque) return pagina;
+  const comItens = await anexarItens(estoque, pagina.dias.flatMap((d) => d.lancamentos));
+  const porId = new Map(comItens.map((l) => [l.id, l]));
+  return { ...pagina, dias: pagina.dias.map((d) => ({ ...d, lancamentos: d.lancamentos.map((l) => porId.get(l.id)!) })) };
 }
 
 // --- datas por extenso ------------------------------------------------------

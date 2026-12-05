@@ -5,6 +5,7 @@ import { useState } from "react";
 import { BOTAO_CHEIO, BOTAO_CONTORNO, BotaoLigarDesligar, EstadoLigada } from "@/components/habilidades/botao-ligar";
 import { IconeAvancar, IconeCerto, IconeCirculo, IconeExtrato, IconeMarco } from "@/components/icones";
 import { ehLinkDoExtrato } from "@/lib/habilidades/cartao";
+import { dependentesDe } from "@/lib/habilidades/catalogo";
 import type { Cartao } from "@/lib/habilidades/cartao";
 import { marcosCompletos, marcosFeitos, PARABENS_MARCOS, TEXTO_MARCO } from "@/lib/habilidades/marcos";
 import type { Visao } from "@/lib/habilidades/servico";
@@ -98,9 +99,17 @@ export function CartaoHabilidades({
                 <EstadoLigada ligada={i.ligada} />
               </p>
               <p className="text-texto-suave">{i.frase}</p>
+              {i.precisa && <p className="text-texto-suave">Só funciona junto: {i.precisa}.</p>}
             </div>
             <div className="shrink-0 [&_button]:w-full sm:[&_button]:w-auto">
-              <BotaoLigarDesligar id={i.id} ligada={i.ligada} onMudou={onMudou} />
+              <BotaoLigarDesligar
+                id={i.id}
+                ligada={i.ligada}
+                desligaJunto={dependentesDe(i.id)
+                  .filter((d) => cartao.itens.some((x) => x.id === d.id && x.ligada))
+                  .map((d) => d.nome)}
+                onMudou={onMudou}
+              />
             </div>
           </li>
         ))}
