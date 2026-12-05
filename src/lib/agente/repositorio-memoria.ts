@@ -1,8 +1,15 @@
+import { maisNovoPrimeiro, paginar, passaNosFiltros, somarTotais } from "@/lib/extrato/extrato";
+import { contaDaPessoa } from "@/lib/fiados/cobranca";
 import type { Lancamento } from "@/lib/interpreter/schema";
+import { agruparEntradasPorForma } from "@/lib/lancamentos/formas";
+import { normalizarPessoa } from "@/lib/lancamentos/pessoa";
+import { agruparDevedores, calcularSaldo } from "@/lib/lancamentos/saldo";
 import type {
   CamposCorrecao,
+  FiltroDoExtrato,
   FiltroLancamentos,
   LancamentoSalvo,
+  OpcoesDaLista,
   RepositorioLancamentos,
   Substituicao,
 } from "@/lib/lancamentos/tipos";
@@ -34,6 +41,8 @@ const copia = ({ user_id: _dono, ...l }: Linha): LancamentoSalvo => {
  * Cada instância enxerga só as linhas do seu `userId`, como o RLS faz no
  * banco. Para simular duas contas, passe o mesmo `banco` com userIds diferentes.
  * `created_at` é um relógio fictício crescente, para a ordem ser determinística.
+ * Aqui as somas são as funções puras sobre todas as linhas; no Supabase, são as
+ * funções do banco que repetem as mesmas regras (migração 0007).
  */
 export class RepositorioMemoria implements RepositorioLancamentos {
   readonly userId: string;
@@ -90,10 +99,53 @@ export class RepositorioMemoria implements RepositorioLancamentos {
       .map(copia);
   }
 
-  async listarFiados() {
+  /** Vendas fiado e recebimentos, do mais antigo para o mais novo. */
+  private fiados(): LancamentoSalvo[] {
     return this.ativos()
       .filter((l) => l.forma_pagamento === "fiado" || l.natureza === "recebimento_fiado")
+      .sort((a, b) => a.created_at.localeCompare(b.created_at))
       .map(copia);
+  }
+
+  async somarPeriodo(de: string | undefined, ate: string) {
+    const periodo = await this.listar({ de, ate });
+    const porForma = { pix: 0, dinheiro: 0, cartao: 0, outro: 0, sem_forma: 0 };
+    for (const f of agruparEntradasPorForma(periodo).formas) porForma[f.forma] = f.valor_centavos;
+    return { resumo: calcularSaldo(periodo), quantidade: periodo.length, porForma };
+  }
+
+  async aReceber() {
+    return agruparDevedores(this.fiados());
+  }
+
+  async listarFiadosDaPessoa(chave: string) {
+    return this.fiados()
+      .filter((l) => normalizarPessoa(l.pessoa?.trim() || "Sem nome") === chave)
+      .sort(maisNovoPrimeiro);
+  }
+
+  async contaEmAberto(chave: string) {
+    return contaDaPessoa(await this.listarFiadosDaPessoa(chave));
+  }
+
+  private filtradas(f: FiltroDoExtrato, incluirAnulados: boolean): LancamentoSalvo[] {
+    return (incluirAnulados ? this.minhas() : this.ativos())
+      .filter((l) => l.data >= f.de && l.data <= f.ate && passaNosFiltros(l, f))
+      .map(copia)
+      .sort(maisNovoPrimeiro);
+  }
+
+  async totaisDoExtrato(f: FiltroDoExtrato) {
+    return somarTotais(this.filtradas(f, false));
+  }
+
+  async paginaDoExtrato(f: FiltroDoExtrato, antes: string | null, porPagina: number) {
+    const { dias, proximo } = paginar(this.filtradas(f, true), antes, porPagina);
+    return { dias, proximo };
+  }
+
+  async listarExtrato(f: FiltroDoExtrato, opcoes: OpcoesDaLista = {}) {
+    return this.filtradas(f, opcoes.incluirAnulados ?? true).slice(0, opcoes.limite);
   }
 
   async ultimos(n: number) {

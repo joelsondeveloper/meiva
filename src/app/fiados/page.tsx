@@ -11,9 +11,8 @@ import { Valor } from "@/components/valor";
 import { dataPorExtenso } from "@/lib/dados/periodo";
 import { hojeBR } from "@/lib/datas";
 import { contextoDaPagina } from "@/lib/auth/pagina";
-import { normalizarPessoa } from "@/lib/lancamentos/pessoa";
-import { calcularAReceber, type DevedorResumo } from "@/lib/lancamentos/saldo";
-import type { LancamentoSalvo } from "@/lib/lancamentos/tipos";
+import type { ContaDaPessoa } from "@/lib/fiados/cobranca";
+import type { Devedor, LancamentoSalvo } from "@/lib/lancamentos/tipos";
 
 export const metadata: Metadata = {
   title: "Fiados",
@@ -30,11 +29,6 @@ export default function PaginaFiados({ searchParams }: PageProps<"/fiados">) {
   );
 }
 
-/** Mesmo agrupamento do calcularAReceber: fiado sem pessoa vira "Sem nome". */
-const chaveDe = (nome: string | null) => normalizarPessoa(nome?.trim() || "Sem nome");
-
-type Devedor = DevedorResumo & { chave: string; historico: LancamentoSalvo[]; compras: number };
-
 async function ConteudoFiados({ searchParams }: Pick<PageProps<"/fiados">, "searchParams">) {
   await connection();
   const param = (await searchParams).pessoa;
@@ -43,10 +37,10 @@ async function ConteudoFiados({ searchParams }: Pick<PageProps<"/fiados">, "sear
   const ctx = await contextoDaPagina();
   // Fiados desligados: a rota não quebra; explica e oferece ligar (os dados ficam).
   if (!(await ctx.habilidades.ligada("fiado"))) return <HabilidadeDesligada id="fiado" />;
-  const fiados = await ctx.repo.listarFiados();
-  const { total, porPessoa } = calcularAReceber(fiados);
+  // Quem deve e quanto, já somado no banco, da maior dívida para a menor.
+  const { total, porPessoa: devedores } = await ctx.repo.aReceber();
 
-  if (porPessoa.length === 0) {
+  if (devedores.length === 0) {
     return (
       <Vazio
         titulo="Ninguém está devendo. Que bom!"
@@ -56,17 +50,13 @@ async function ConteudoFiados({ searchParams }: Pick<PageProps<"/fiados">, "sear
     );
   }
 
-  // Já vem ordenado da maior dívida para a menor.
-  const devedores: Devedor[] = porPessoa.map((d) => {
-    const chave = chaveDe(d.pessoa);
-    const historico = fiados
-      .filter((l) => chaveDe(l.pessoa) === chave)
-      .sort((a, b) => b.data.localeCompare(a.data) || b.created_at.localeCompare(a.created_at));
-    return { ...d, chave, historico, compras: historico.filter((l) => l.natureza === "venda").length };
-  });
   const selecionado = escolhida ? devedores.find((d) => d.chave === escolhida) : undefined;
   // No computador, sem ninguém escolhido, o detalhe já abre na maior dívida (nada de painel vazio).
   const mostrado = escolhida ? selecionado : devedores[0];
+  // Histórico e conta em aberto: só de quem está aberto no detalhe.
+  const detalhe = mostrado
+    ? await Promise.all([ctx.repo.listarFiadosDaPessoa(mostrado.chave), ctx.repo.contaEmAberto(mostrado.chave)])
+    : null;
 
   return (
     <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-12">
@@ -118,8 +108,8 @@ async function ConteudoFiados({ searchParams }: Pick<PageProps<"/fiados">, "sear
       </section>
 
       <div className={escolhida ? "" : "hidden lg:block"}>
-        {mostrado ? (
-          <DetalhePessoa key={mostrado.chave} devedor={mostrado} />
+        {mostrado && detalhe ? (
+          <DetalhePessoa key={mostrado.chave} devedor={mostrado} historico={detalhe[0]} conta={detalhe[1]} />
         ) : (
           <Vazio
             titulo="Essa pessoa não deve mais nada"
@@ -132,8 +122,16 @@ async function ConteudoFiados({ searchParams }: Pick<PageProps<"/fiados">, "sear
   );
 }
 
-function DetalhePessoa({ devedor: d }: { devedor: Devedor }) {
-  const porData = Map.groupBy(d.historico, (l) => l.data);
+function DetalhePessoa({
+  devedor: d,
+  historico,
+  conta,
+}: {
+  devedor: Devedor;
+  historico: LancamentoSalvo[];
+  conta: ContaDaPessoa;
+}) {
+  const porData = Map.groupBy(historico, (l) => l.data);
 
   return (
     <section aria-labelledby="pessoa-titulo" className="flex flex-col gap-8 animate-entrar">
@@ -164,7 +162,7 @@ function DetalhePessoa({ devedor: d }: { devedor: Devedor }) {
         {/* Só aparece com valor em aberto: ninguém recebe cobrança de R$ 0,00. */}
         {d.valor_centavos > 0 && (
           <div className="mt-6">
-            <CobrarWhatsApp pessoa={d.pessoa} historico={d.historico} hoje={hojeBR()} />
+            <CobrarWhatsApp pessoa={d.pessoa} conta={conta} hoje={hojeBR()} />
           </div>
         )}
       </div>

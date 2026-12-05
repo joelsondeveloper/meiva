@@ -3,7 +3,7 @@ import {
   respostaNaoAutorizado,
 } from "@/lib/auth/contexto";
 import { hojeBR } from "@/lib/datas";
-import { gerarCsv, listarFiltrados, nomeDoCsv } from "@/lib/extrato/extrato";
+import { gerarCsv, nomeDoCsv } from "@/lib/extrato/extrato";
 import { lerFiltros } from "@/lib/extrato/filtros";
 
 /**
@@ -18,7 +18,9 @@ export async function GET(request: Request): Promise<Response> {
 
   const filtros = lerFiltros(new URL(request.url).searchParams, hojeBR());
   try {
-    const csv = gerarCsv(await listarFiltrados(ctx.repo, filtros));
+    // Todas as linhas (lidas em lotes) e o rodapé somado no banco.
+    const [linhas, totais] = await Promise.all([ctx.repo.listarExtrato(filtros), ctx.repo.totaisDoExtrato(filtros)]);
+    const csv = gerarCsv(linhas, totais);
     return new Response(csv, {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",

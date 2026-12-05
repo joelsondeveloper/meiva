@@ -4,8 +4,9 @@ import type { Lancamento } from "@/lib/interpreter/schema";
 /**
  * Mensagem de cobrança do fiado para mandar pelo WhatsApp.
  *
- * Função pura: não lê data do relógio nem nada do aparelho. A tela passa o
- * histórico da pessoa, a data de hoje e a chave Pix (se houver).
+ * Função pura: não lê data do relógio nem nada do aparelho. A tela passa a
+ * conta em aberto da pessoa (somada no banco), a data de hoje e a chave Pix
+ * (se houver).
  * Nada daqui é gravado: o texto só vira um link https://wa.me/?text=…
  */
 
@@ -18,7 +19,7 @@ export type LancamentoDoFiado = Pick<
 export type DadosCobranca = {
   /** Nome como está no fiado ("Marta", "Dona Cida", "Sem nome"). */
   pessoa: string;
-  historico: readonly LancamentoDoFiado[];
+  conta: ContaDaPessoa;
   /** Hoje (YYYY-MM-DD): o ano só aparece nas datas de outro ano. */
   hoje: string;
   chavePix?: string;
@@ -87,6 +88,44 @@ export type ContaEmAberto = {
   abatido: number;
 };
 
+/** Compra ainda em aberto, como a mensagem lista. */
+export type CompraEmAberto = Pick<LancamentoDoFiado, "natureza" | "forma_pagamento" | "descricao" | "valor_centavos" | "data">;
+
+/**
+ * A conta em aberto resumida: o que a mensagem precisa, sem carregar o
+ * histórico inteiro. No Supabase é a função conta_em_aberto (migração 0007).
+ */
+export type ContaDaPessoa = {
+  total: number;
+  /** Quantas compras ainda estão em aberto. */
+  quantidade: number;
+  /** Data da compra mais antiga em aberto (null = nenhuma). */
+  desde: string | null;
+  abatido: number;
+  /** As mais recentes em aberto (no máximo MAX_COMPRAS_NA_MENSAGEM). */
+  recentes: CompraEmAberto[];
+};
+
+/** Resume a conta de um histórico completo (repositório em memória). */
+export function contaDaPessoa(historico: readonly LancamentoDoFiado[]): ContaDaPessoa {
+  const { total, compras, abatido } = contaEmAberto(historico);
+  return {
+    total,
+    quantidade: compras.length,
+    desde: compras.at(-1)?.data ?? null,
+    abatido,
+    recentes: compras
+      .slice(0, MAX_COMPRAS_NA_MENSAGEM)
+      .map(({ natureza, forma_pagamento, valor_centavos, descricao, data }) => ({
+        natureza,
+        forma_pagamento,
+        valor_centavos,
+        descricao,
+        data,
+      })),
+  };
+}
+
 /**
  * Quais compras ainda estão em aberto. Os pagamentos quitam primeiro as
  * compras mais antigas (como num caderno de fiado): assim "desde quando" é a
@@ -118,32 +157,29 @@ export function contaEmAberto(historico: readonly LancamentoDoFiado[]): ContaEmA
 }
 
 /** Monta o texto com no máximo `maxItens` compras listadas. */
-function montarTexto(dados: DadosCobranca, conta: ContaEmAberto, maxItens: number): string {
+function montarTexto(dados: DadosCobranca, maxItens: number): string {
   const { hoje } = dados;
   const nome = primeiroNome(dados.pessoa);
-  const { total, compras, abatido } = conta;
-  const maisAntiga = compras.at(-1);
+  const { total, quantidade, desde, abatido, recentes } = dados.conta;
   const linhas: string[] = [nome ? `Oi, ${nome}! Tudo bem?` : "Oi! Tudo bem?", ""];
 
-  if (compras.length === 1 && maisAntiga) {
+  if (quantidade === 1 && desde) {
+    linhas.push(`Passando para lembrar do fiado: ficou ${reais(total)} em aberto, da compra de ${dataLonga(desde, hoje)}.`);
+  } else if (desde) {
     linhas.push(
-      `Passando para lembrar do fiado: ficou ${reais(total)} em aberto, da compra de ${dataLonga(maisAntiga.data, hoje)}.`,
-    );
-  } else if (maisAntiga) {
-    linhas.push(
-      `Passando para lembrar do fiado: ficou ${reais(total)} em aberto, de ${compras.length} compras, desde ${dataLonga(maisAntiga.data, hoje)}.`,
+      `Passando para lembrar do fiado: ficou ${reais(total)} em aberto, de ${quantidade} compras, desde ${dataLonga(desde, hoje)}.`,
     );
   } else {
     linhas.push(`Passando para lembrar do fiado: ficou ${reais(total)} em aberto.`);
   }
 
-  const listadas = compras.slice(0, Math.max(0, maxItens));
+  const listadas = recentes.slice(0, Math.max(0, maxItens));
   if (listadas.length > 0) {
     linhas.push("");
     for (const c of listadas) {
       linhas.push(`• ${dataCurta(c.data, hoje)} · ${encurtar(c.descricao)} · ${reais(c.valor_centavos)}`);
     }
-    const resto = compras.length - listadas.length;
+    const resto = quantidade - listadas.length;
     if (resto > 0) linhas.push(`e mais ${plural(resto, "compra", "compras")}`);
   }
 
@@ -169,10 +205,9 @@ export const linkCabe = (texto: string, teto = MAX_TAMANHO_LINK) => linkWhatsApp
  * o link passar do teto, tira compras da lista até caber (somando no "e mais N").
  */
 export function montarMensagemCobranca(dados: DadosCobranca): string {
-  const conta = contaEmAberto(dados.historico);
-  for (let itens = Math.min(MAX_COMPRAS_NA_MENSAGEM, conta.compras.length); itens > 0; itens--) {
-    const texto = montarTexto(dados, conta, itens);
+  for (let itens = Math.min(MAX_COMPRAS_NA_MENSAGEM, dados.conta.recentes.length); itens > 0; itens--) {
+    const texto = montarTexto(dados, itens);
     if (linkCabe(texto, dados.maxTamanhoLink)) return texto;
   }
-  return montarTexto(dados, conta, 0);
+  return montarTexto(dados, 0);
 }

@@ -6,7 +6,7 @@ import {
   linkCabe,
   linkWhatsApp,
   montarMensagemCobranca,
-  type LancamentoDoFiado,
+  type ContaDaPessoa,
 } from "@/lib/fiados/cobranca";
 
 /** Chave Pix fica SÓ no aparelho (localStorage). Nunca vai para o servidor. */
@@ -59,11 +59,11 @@ type Aviso = { tipo: "ok" | "erro"; texto: string } | null;
  */
 export function CobrarWhatsApp({
   pessoa,
-  historico,
+  conta,
   hoje,
 }: {
   pessoa: string;
-  historico: LancamentoDoFiado[];
+  conta: ContaDaPessoa;
   hoje: string;
 }) {
   const id = useId();
@@ -79,7 +79,7 @@ export function CobrarWhatsApp({
   const [chaveForaDoTexto, setChaveForaDoTexto] = useState(false);
   const [aviso, setAviso] = useState<Aviso>(null);
 
-  const montar = (chave: string) => montarMensagemCobranca({ pessoa, historico, hoje, chavePix: chave });
+  const montar = (chave: string) => montarMensagemCobranca({ pessoa, conta, hoje, chavePix: chave });
   const cabe = linkCabe(texto);
 
   // Cresce com o texto até 6 linhas (o teto está no CSS) e depois rola por dentro.
