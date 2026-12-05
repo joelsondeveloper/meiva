@@ -1,3 +1,5 @@
+import type { Eco, Pergunta, RespostaEstoque } from "@/lib/estoque/textos";
+import { ehLinkDoExtrato, type Cartao } from "@/lib/habilidades/cartao";
 import type { LancamentoSalvo, MensagemChat } from "@/lib/lancamentos/tipos";
 
 /** Uma mensagem do chat (do usuário ou da MEIva). */
@@ -13,6 +15,10 @@ export type Mensagem =
       lancamentos: LancamentoSalvo[];
       /** Ids desfeitos pelo botão "Desfazer". */
       desfeitos: string[];
+      /** Sugestão de função ou lista de funções embaixo do texto. */
+      cartao?: Cartao;
+      /** Ecos do comprovante e perguntas com botões, de produtos e estoque. */
+      estoque?: RespostaEstoque;
     }
   /**
    * Nota de algo que a pessoa fez pela tela (anulou, restaurou, corrigiu).
@@ -71,6 +77,42 @@ function ehLancamento(v: unknown): boolean {
   );
 }
 
+function ehCartao(v: unknown): v is Cartao {
+  if (!ehObjeto(v)) return false;
+  if (v.tipo === "sugestao") {
+    return ehTexto(v.habilidade) && ehTexto(v.nome) && ehTexto(v.frase) && (v.resposta === null || v.resposta === "aceitou" || v.resposta === "recusou");
+  }
+  if (v.tipo === "link") return ehLinkDoExtrato(v.href) && ehTexto(v.rotulo);
+  return (
+    v.tipo === "habilidades" &&
+    Array.isArray(v.itens) &&
+    v.itens.every((i) => ehObjeto(i) && ehTexto(i.id) && ehTexto(i.nome) && ehTexto(i.frase) && typeof i.ligada === "boolean")
+  );
+}
+
+const ehPergunta = (p: unknown): boolean => {
+  if (!ehObjeto(p) || !ehTexto(p.id) || !ehTexto(p.texto) || p.resposta === undefined) return false;
+  if (p.tipo === "contagem") return ehTexto(p.pecaId) && ehTexto(p.nome);
+  if (p.tipo === "preco") return ehTexto(p.produtoId) && Number.isInteger(p.precoNovo);
+  return (
+    p.tipo === "parecido" &&
+    ehTexto(p.lancamentoId) &&
+    ehTexto(p.falado) &&
+    Number.isInteger(p.quantidade) &&
+    Number.isInteger(p.precoUnit) &&
+    ehObjeto(p.candidato) &&
+    ehTexto(p.candidato.id) &&
+    ehTexto(p.candidato.nome)
+  );
+};
+
+const ehEstoque = (v: unknown): boolean =>
+  ehObjeto(v) &&
+  Array.isArray(v.ecos) &&
+  v.ecos.every((e) => ehObjeto(e) && ehTexto(e.texto) && (e.lancamentoId === null || ehTexto(e.lancamentoId))) &&
+  Array.isArray(v.perguntas) &&
+  v.perguntas.every(ehPergunta);
+
 function ehMensagem(v: unknown): v is Mensagem {
   if (!ehObjeto(v) || !ehTexto(v.id)) return false;
   if (v.autor === "usuario") return ehTexto(v.texto);
@@ -82,7 +124,9 @@ function ehMensagem(v: unknown): v is Mensagem {
     Array.isArray(v.desfeitos) &&
     v.desfeitos.every(ehTexto) &&
     Array.isArray(v.lancamentos) &&
-    v.lancamentos.every(ehLancamento)
+    v.lancamentos.every(ehLancamento) &&
+    (v.cartao === undefined || ehCartao(v.cartao)) &&
+    (v.estoque === undefined || ehEstoque(v.estoque))
   );
 }
 
@@ -94,6 +138,16 @@ export function validarConversa(bruto: unknown): Mensagem[] {
 
 const ehErro = (m: Mensagem) => m.autor === "meiva" && m.tipo === "erro";
 
+/** O limite que a API aceita para uma mensagem da MEIva. */
+const MAX_DA_MEIVA = 2000;
+
+/** As perguntas ainda abertas vão junto do texto, para a IA entender a resposta ("tenho 5"). */
+function comPerguntas(m: Mensagem): string {
+  if (m.autor !== "meiva" || m.tipo !== "resposta") return m.texto;
+  const abertas = (m.estoque?.perguntas ?? []).filter((p) => p.resposta === null).map((p) => p.texto);
+  return abertas.length ? [m.texto, ...abertas].join("\n").slice(0, MAX_DA_MEIVA) : m.texto;
+}
+
 /**
  * Histórico enviado ao agente: só o texto, sem os erros da tela, nas últimas
  * MAX_MENSAGENS. A API exige que a última seja do usuário.
@@ -102,7 +156,7 @@ export function historicoParaApi(mensagens: readonly Mensagem[]): MensagemChat[]
   return mensagens
     .filter((m) => !ehErro(m) && m.texto.trim() !== "")
     .slice(-MAX_MENSAGENS)
-    .map((m) => ({ role: m.autor === "usuario" ? "user" : "assistant", content: m.texto }));
+    .map((m) => ({ role: m.autor === "usuario" ? "user" : "assistant", content: comPerguntas(m) }));
 }
 
 /** Erros (ex.: "sem internet") não fazem sentido depois de recarregar. */
@@ -174,3 +228,53 @@ export function limparConversa(): void {
   }
   avisar();
 }
+
+/** Atualiza o cartão de uma mensagem (resposta da pessoa, função ligada/desligada). */
+export const atualizarCartao = (mensagemId: string, mudar: (c: Cartao) => Cartao) =>
+  atualizarConversa((atual) =>
+    atual.map((m) =>
+      m.id === mensagemId && m.autor === "meiva" && m.tipo === "resposta" && m.cartao ? { ...m, cartao: mudar(m.cartao) } : m,
+    ),
+  );
+
+/** Marca como respondidas as sugestões ainda abertas desta função (a pessoa respondeu em texto ou voz). */
+export const marcarSugestoesRespondidas = (habilidade: string, aceitou: boolean) =>
+  atualizarConversa((atual) =>
+    atual.map((m) =>
+      m.autor === "meiva" &&
+      m.tipo === "resposta" &&
+      m.cartao?.tipo === "sugestao" &&
+      m.cartao.habilidade === habilidade &&
+      m.cartao.resposta === null
+        ? { ...m, cartao: { ...m.cartao, resposta: aceitou ? "aceitou" : "recusou" } }
+        : m,
+    ),
+  );
+
+/** Marca a pergunta como respondida e junta o que a resposta gerou (ecos e perguntas novas). */
+export const responderPergunta = (
+  mensagemId: string,
+  perguntaId: string,
+  resposta: Pergunta["resposta"],
+  novo: { ecos?: Eco[]; perguntas?: Pergunta[] } = {},
+) =>
+  atualizarConversa((atual) =>
+    atual.map((m) => {
+      if (m.id !== mensagemId || m.autor !== "meiva" || m.tipo !== "resposta" || !m.estoque) return m;
+      const perguntas = m.estoque.perguntas.map((p) => (p.id === perguntaId ? ({ ...p, resposta } as Pergunta) : p));
+      return { ...m, estoque: { ecos: [...m.estoque.ecos, ...(novo.ecos ?? [])], perguntas: [...perguntas, ...(novo.perguntas ?? [])] } };
+    }),
+  );
+
+/** A pessoa respondeu a contagem escrevendo ou falando: os botões daquela peça se fecham. */
+export const marcarContadas = (contadas: readonly { pecaId: string; contagem: number }[]) =>
+  atualizarConversa((atual) =>
+    atual.map((m) => {
+      if (m.autor !== "meiva" || m.tipo !== "resposta" || !m.estoque) return m;
+      const perguntas = m.estoque.perguntas.map((p) => {
+        const c = p.tipo === "contagem" ? contadas.find((x) => x.pecaId === p.pecaId) : undefined;
+        return p.tipo === "contagem" && c ? { ...p, resposta: c.contagem } : p;
+      });
+      return { ...m, estoque: { ...m.estoque, perguntas } };
+    }),
+  );

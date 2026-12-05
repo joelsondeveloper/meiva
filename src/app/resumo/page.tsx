@@ -2,12 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { IconeAvancar, IconeEntrada, IconeFiado, IconeRetirada, IconeSaida } from "@/components/icones";
+import { IconeAvancar, IconeExtrato, IconeEntrada, IconeFiado, IconeRetirada, IconeSaida } from "@/components/icones";
 import { LinhaLancamento, SeloAReceber } from "@/components/lancamento/linha";
 import { BotaoPrincipal, BotaoSecundario, Carregando, Pagina, Vazio } from "@/components/pagina";
 import { Valor } from "@/components/valor";
 import { inicioDoPeriodo, legendaDoPeriodo, lerPeriodo, PERIODOS, type Periodo } from "@/lib/dados/periodo";
-import { repositorioDaPagina } from "@/lib/auth/pagina";
+import { contextoDaPagina } from "@/lib/auth/pagina";
+import { ConviteExtrato } from "@/components/extrato/convite-extrato";
 import { hojeBR } from "@/lib/datas";
 import { agruparEntradasPorForma, type EntradasPorForma } from "@/lib/lancamentos/formas";
 import { montarResumoCaixa } from "@/lib/lancamentos/resumo";
@@ -39,13 +40,15 @@ export default function PaginaResumo({ searchParams }: PageProps<"/resumo">) {
 async function ConteudoResumo({ searchParams }: Pick<PageProps<"/resumo">, "searchParams">) {
   await connection();
   const periodo = lerPeriodo((await searchParams).periodo);
-  const repo = await repositorioDaPagina();
+  const ctx = await contextoDaPagina();
+  const repo = ctx.repo;
   const hoje = hojeBR();
 
-  const [caixa, doPeriodo, ultimos] = await Promise.all([
+  const [caixa, doPeriodo, ultimos, extratoLigado] = await Promise.all([
     montarResumoCaixa(repo, hoje),
     repo.listar({ de: inicioDoPeriodo(periodo, hoje), ate: hoje }),
     repo.ultimos(6),
+    ctx.habilidades.ligada("extrato_completo"),
   ]);
 
   if (ultimos.length === 0) {
@@ -138,6 +141,18 @@ async function ConteudoResumo({ searchParams }: Pick<PageProps<"/resumo">, "sear
               </li>
             ))}
           </ul>
+          {extratoLigado ? (
+            <Link
+              href="/extrato"
+              className="mt-1 -ml-2 inline-flex min-h-12 items-center gap-2 rounded-controle px-2 font-bold text-primaria underline underline-offset-4 transition-colors duration-150 hover:bg-primaria-suave"
+            >
+              <IconeExtrato className="size-5" />
+              Ver todas as movimentações
+              <IconeAvancar className="size-5" />
+            </Link>
+          ) : (
+            <ConviteExtrato />
+          )}
         </section>
       </div>
     </div>

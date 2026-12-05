@@ -24,7 +24,7 @@ export async function GET(request: Request): Promise<Response> {
   }
 
   try {
-    return Response.json(await resumoDoDia(ctx.repo, data.data));
+    return Response.json(await resumoDoDia(ctx.repo, data.data, ctx.estoque));
   } catch (e) {
     console.error(e);
     return Response.json({ error: "Falha ao carregar os lançamentos." }, { status: 500 });

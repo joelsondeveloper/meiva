@@ -1,11 +1,15 @@
 import { categoriaDo } from "@/lib/chat/categoria";
 import type { Mensagem } from "@/lib/chat/conversa";
+import type { Eco } from "@/lib/estoque/textos";
 import { calcularSaldo } from "@/lib/lancamentos/saldo";
 import type { LancamentoSalvo } from "@/lib/lancamentos/tipos";
 import { IconeAlerta, IconeDesfazer } from "@/components/icones";
 import { LinhaLancamento } from "@/components/lancamento/linha";
 import { Valor } from "@/components/valor";
 import { TextoComNumeros } from "@/components/texto-com-numeros";
+import type { Visao } from "@/lib/habilidades/servico";
+import { CartaoHabilidades, CartaoSugestao, CartaoLink } from "./cartoes";
+import { CartaoPergunta, type Toque } from "./perguntas";
 
 /** O texto da MEIva não fica em bolha: só a pessoa tem bolha (não é um mensageiro). */
 const TEXTO_MEIVA = "mr-auto w-full max-w-[36rem]";
@@ -19,6 +23,12 @@ type Props = {
   caixaAgora?: number | null;
   /** Anulado ou não, segundo o extrato de hoje (manda mais que `desfeitos`, que é só desta aba). */
   anuladoNoDia?: ReadonlyMap<string, boolean>;
+  /** Botões [Sim, quero] / [Agora não] do cartão de sugestão. */
+  onResponderSugestao?: (mensagemId: string, aceitou: boolean) => Promise<void>;
+  /** Ligar/Desligar no cartão de funções. */
+  onFuncoesMudaram?: (mensagemId: string, visao: Visao) => void;
+  /** Botões das perguntas de produtos e estoque. */
+  onResponderPergunta?: (mensagemId: string, perguntaId: string, toque: Toque) => Promise<void>;
 };
 
 const hora = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
@@ -38,6 +48,9 @@ export function BolhaMensagem({
   onDesfazer,
   caixaAgora = null,
   anuladoNoDia = SEM_ESTADO,
+  onResponderSugestao,
+  onFuncoesMudaram,
+  onResponderPergunta,
 }: Props) {
   if (mensagem.autor === "usuario") {
     return (
@@ -51,6 +64,9 @@ export function BolhaMensagem({
   }
 
   if (mensagem.tipo === "resposta") {
+    const ecos = mensagem.estoque?.ecos ?? [];
+    const idsDoComprovante = new Set(mensagem.lancamentos.map((l) => l.id));
+    const soltos = ecos.filter((e) => e.lancamentoId === null || !idsDoComprovante.has(e.lancamentoId));
     return (
       <div className={`${TEXTO_MEIVA} flex flex-col gap-3`}>
         <p className="break-words whitespace-pre-wrap">
@@ -67,7 +83,24 @@ export function BolhaMensagem({
             desfazendo={desfazendo}
             onDesfazer={onDesfazer}
             caixaAgora={caixaAgora}
+            ecos={ecos}
           />
+        )}
+        {soltos.length > 0 && (
+          <section aria-label="Anotado no estoque" className="rounded-apoio border border-borda bg-superficie px-4 py-3">
+            <ListaDeEcos ecos={soltos} />
+          </section>
+        )}
+        {onResponderPergunta &&
+          mensagem.estoque?.perguntas.map((p) => (
+            <CartaoPergunta key={p.id} pergunta={p} onResponder={(t) => onResponderPergunta(mensagem.id, p.id, t)} />
+          ))}
+        {mensagem.cartao?.tipo === "sugestao" && onResponderSugestao && (
+          <CartaoSugestao cartao={mensagem.cartao} onResponder={(aceitou) => onResponderSugestao(mensagem.id, aceitou)} />
+        )}
+        {mensagem.cartao?.tipo === "link" && <CartaoLink cartao={mensagem.cartao} />}
+        {mensagem.cartao?.tipo === "habilidades" && onFuncoesMudaram && (
+          <CartaoHabilidades cartao={mensagem.cartao} onMudou={(v) => onFuncoesMudaram(mensagem.id, v)} />
         )}
       </div>
     );
@@ -105,7 +138,9 @@ function Comprovante({
   desfazendo,
   onDesfazer,
   caixaAgora,
+  ecos,
 }: {
+  ecos: Eco[];
   mensagemId: string;
   lancamentos: LancamentoSalvo[];
   desfeitos: string[];
@@ -152,6 +187,7 @@ function Comprovante({
                   )
                 }
               />
+              {!desfeito && <ListaDeEcos ecos={ecos.filter((e) => e.lancamentoId === l.id)} className="pb-3 pl-9" />}
             </li>
           );
         })}
@@ -180,6 +216,20 @@ function Comprovante({
         )}
       </div>
     </section>
+  );
+}
+
+/** O que mudou nos produtos e nas peças: "Produto novo: …", "Tirei 2 Blusa M, ficam 8". */
+function ListaDeEcos({ ecos, className = "" }: { ecos: Eco[]; className?: string }) {
+  if (!ecos.length) return null;
+  return (
+    <ul className={`flex flex-col gap-1 ${className}`}>
+      {ecos.map((e, i) => (
+        <li key={i} className="break-words">
+          <TextoComNumeros>{e.texto}</TextoComNumeros>
+        </li>
+      ))}
+    </ul>
   );
 }
 

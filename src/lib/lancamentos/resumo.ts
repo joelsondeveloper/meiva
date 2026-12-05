@@ -1,4 +1,6 @@
 import { hojeBR } from "@/lib/datas";
+import { anexarItens } from "@/lib/estoque/com-estoque";
+import type { RepositorioEstoque } from "@/lib/estoque/tipos";
 import { calcularAReceber, calcularSaldo, type ResumoCaixa } from "./saldo";
 import type { RepositorioLancamentos, RespostaListagem } from "./tipos";
 
@@ -24,10 +26,11 @@ export async function montarResumoCaixa(
 export async function resumoDoDia(
   repo: RepositorioLancamentos,
   data: string = hojeBR(),
+  estoque?: RepositorioEstoque,
 ): Promise<RespostaListagem> {
   const [lancamentos, resumo] = await Promise.all([
     repo.listar({ de: data, ate: data, incluirAnulados: true }),
     montarResumoCaixa(repo, data),
   ]);
-  return { lancamentos, resumo };
+  return { lancamentos: estoque ? await anexarItens(estoque, lancamentos) : lancamentos, resumo };
 }

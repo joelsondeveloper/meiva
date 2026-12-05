@@ -1,7 +1,12 @@
 import { connection } from "next/server";
 import { type Cotas, cotasSupabase, criarCotasMemoria } from "@/lib/cotas";
 import { cenarioDemoAtivo, USUARIO_DEMO } from "@/lib/dados/modo-demo";
-import { repositorioDemo } from "@/lib/dados/repositorio";
+import { estoqueDemo, habilidadesDemo, repositorioDemo } from "@/lib/dados/repositorio";
+import { comEstoque } from "@/lib/estoque/com-estoque";
+import { criarRepositorioEstoqueSupabase } from "@/lib/estoque/repositorio-supabase";
+import type { RepositorioEstoque } from "@/lib/estoque/tipos";
+import { criarRepositorioHabilidadesSupabase } from "@/lib/habilidades/repositorio-supabase";
+import { criarServicoHabilidades, type ServicoHabilidades } from "@/lib/habilidades/servico";
 import { criarRepositorioSupabase } from "@/lib/lancamentos/repository";
 import type { RepositorioLancamentos } from "@/lib/lancamentos/tipos";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -24,6 +29,10 @@ export type Contexto = {
   userId: string;
   repo: RepositorioLancamentos;
   cotas: Cotas;
+  /** Habilidades, boas-vindas e sugestões da pessoa (mesmo cliente, mesmo RLS). */
+  habilidades: ServicoHabilidades;
+  /** Produtos e estoque (mesmo cliente, mesmo RLS). `repo` já acerta as peças ao anular, restaurar e corrigir. */
+  estoque: RepositorioEstoque;
 };
 
 let cotasDemo: ReturnType<typeof criarCotasMemoria> | undefined;
@@ -36,7 +45,14 @@ export async function contextoDaRequisicao(): Promise<Contexto | null> {
   const cenario = cenarioDemoAtivo();
   if (cenario) {
     cotasDemo ??= criarCotasMemoria();
-    return { userId: USUARIO_DEMO, repo: repositorioDemo(cenario), cotas: cotasDemo.paraUsuario(USUARIO_DEMO) };
+    const estoque = await estoqueDemo(cenario);
+    return {
+      userId: USUARIO_DEMO,
+      repo: comEstoque(repositorioDemo(cenario), estoque),
+      estoque,
+      cotas: cotasDemo.paraUsuario(USUARIO_DEMO),
+      habilidades: criarServicoHabilidades(habilidadesDemo(cenario)),
+    };
   }
 
   if (!supabaseConfigurado()) return null;
@@ -44,10 +60,13 @@ export async function contextoDaRequisicao(): Promise<Contexto | null> {
   const userId = await idDoUsuario(supabase);
   if (!userId) return null;
 
+  const estoque = criarRepositorioEstoqueSupabase(supabase, userId);
   return {
     userId,
-    repo: criarRepositorioSupabase(supabase, userId),
+    repo: comEstoque(criarRepositorioSupabase(supabase, userId), estoque),
+    estoque,
     cotas: cotasSupabase(getSupabaseAdminClient(), userId),
+    habilidades: criarServicoHabilidades(criarRepositorioHabilidadesSupabase(supabase, userId)),
   };
 }
 

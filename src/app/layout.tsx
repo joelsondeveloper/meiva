@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Atkinson_Hyperlegible_Next, Lexend } from "next/font/google";
-import { Navegacao } from "@/components/navegacao/navegacao";
+import { Suspense } from "react";
+import { Navegacao, NavegacaoReservada } from "@/components/navegacao/navegacao";
+import { NavegacaoServidor } from "@/components/navegacao/navegacao-servidor";
 import "./globals.css";
 
 /**
@@ -110,7 +112,16 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           Pular para o conteúdo
         </a>
         <div className="lg:flex">
-          <Navegacao />
+          {/* A barra lê o endereço. Em rota com id (/produtos/[id]) ele só existe no pedido: guarda o lugar. */}
+          <Suspense
+            fallback={
+              <Suspense fallback={<NavegacaoReservada />}>
+                <Navegacao abas={null} />
+              </Suspense>
+            }
+          >
+            <NavegacaoServidor />
+          </Suspense>
           <div id="conteudo" className="min-w-0 flex-1">
             {children}
           </div>

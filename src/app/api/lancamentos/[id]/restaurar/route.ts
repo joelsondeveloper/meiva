@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { anexarItens } from "@/lib/estoque/com-estoque";
+import { ecoDasPecas } from "@/lib/estoque/rota";
 import { contextoDaRequisicao, respostaNaoAutorizado } from "@/lib/auth/contexto";
 import { restaurarLancamento } from "@/lib/lancamentos/acoes";
 import { montarResumoCaixa } from "@/lib/lancamentos/resumo";
@@ -31,7 +33,9 @@ export async function POST(request: Request, ctx: RouteContext<"/api/lancamentos
   try {
     const lancamento = await restaurarLancamento(repo, id);
     if (!lancamento) return Response.json({ error: "Esta anotação não existe mais." }, { status: 404 });
-    const body: RespostaRestaurar = { lancamento, resumo: await montarResumoCaixa(repo) };
+    const [comItens] = await anexarItens(sessao.estoque, [lancamento]);
+    const pecas = await ecoDasPecas(sessao, id, "restaurou");
+    const body: RespostaRestaurar = { lancamento: comItens, resumo: await montarResumoCaixa(repo), ...(pecas.length ? { pecas } : {}) };
     return Response.json(body);
   } catch (e) {
     console.error(e);

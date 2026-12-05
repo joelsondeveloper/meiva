@@ -11,6 +11,36 @@ import {
 import { normalizarPessoa, pessoaCasa } from "@/lib/lancamentos/pessoa";
 import { calcularAReceber, calcularSaldo, type DevedorResumo } from "@/lib/lancamentos/saldo";
 import type { LancamentoSalvo, RepositorioLancamentos } from "@/lib/lancamentos/tipos";
+import type { Cartao } from "@/lib/habilidades/cartao";
+import { habilidade, habilidadesProntas, type IdHabilidade } from "@/lib/habilidades/catalogo";
+import type { ServicoHabilidades } from "@/lib/habilidades/servico";
+import { agruparPorDia, listarFiltrados, somarTotais } from "@/lib/extrato/extrato";
+import { linkDoExtrato, MAX_BUSCA, periodoDoIntervalo } from "@/lib/extrato/filtros";
+import { semEstoqueNoBanco, type RepositorioEstoque } from "@/lib/estoque/tipos";
+import type { RespostaEstoque } from "@/lib/estoque/textos";
+import { ErroFerramenta } from "./erro-ferramenta";
+import {
+  arquivarProduto,
+  ArquivarArgs,
+  atualizarProduto,
+  AtualizarProdutoArgs,
+  consultarEstoque,
+  ConsultarEstoqueArgs,
+  ContagemArgs,
+  ecosDeDevolucao,
+  EntradaArgs,
+  funcoesDeProdutos,
+  informarContagem,
+  ItemVendaArgs,
+  planejar,
+  registrarEntrada,
+  retornoDaVenda,
+  vincularProduto,
+  VincularArgs,
+  type PlanoOk,
+} from "./ferramentas-estoque";
+
+export { ErroFerramenta };
 
 /**
  * Ferramentas do agente. Cada uma tem um schema Zod para os argumentos e roda
@@ -25,6 +55,19 @@ export type ContextoFerramentas = {
   repo: RepositorioLancamentos;
   /** "Hoje" no fuso de Brasília (YYYY-MM-DD). Datas futuras são recusadas. */
   hoje: string;
+  /**
+   * Habilidades da conta logada. Ausente (testes antigos, comparador de
+   * modelos): as ferramentas de habilidade respondem que não estão disponíveis.
+   */
+  habilidades?: ContextoHabilidades;
+  /** Produtos e estoque da conta logada. Só usado com a função ligada. */
+  estoque?: RepositorioEstoque;
+};
+
+/** Estado de UMA resposta do agente (para "no máximo 1 sugestão por resposta"). */
+export type ContextoHabilidades = {
+  servico: ServicoHabilidades;
+  resposta: { sugeriu: boolean };
 };
 
 /** O que a ferramenta mudou no banco (o agente usa para montar lancamentosCriados). */
@@ -32,22 +75,24 @@ export type Efeitos = {
   criados?: LancamentoSalvo[];
   anulado?: LancamentoSalvo;
   corrigido?: LancamentoSalvo;
+  /** Cartão para a tela mostrar embaixo da resposta. */
+  cartao?: Cartao;
+  /** Alguma habilidade ligou ou desligou (a tela atualiza as abas). */
+  habilidadesMudaram?: boolean;
+  /** A pessoa respondeu em texto/voz a uma sugestão (a tela marca o cartão). */
+  respondida?: { habilidade: IdHabilidade; aceitou: boolean };
+  /** Ecos do comprovante e perguntas com botões, de produtos e estoque. */
+  estoque?: RespostaEstoque;
+  /** Peças cuja quantidade a pessoa informou (a tela marca a pergunta). */
+  contadas?: { pecaId: string; contagem: number }[];
+  /** A correção criou outro lançamento no lugar deste id (venda com peças). */
+  substituiu?: string;
 };
 
 export type ExecucaoFerramenta = {
   resultado: unknown;
   efeitos: Efeitos;
 };
-
-/** Erro de uso da ferramenta: vira `{ erro }` para a IA. */
-export class ErroFerramenta extends Error {
-  constructor(
-    message: string,
-    readonly extra?: Record<string, unknown>,
-  ) {
-    super(message);
-  }
-}
 
 const VALOR_MAXIMO = 100_000_000; // R$ 1.000.000,00 num lançamento só é quase certamente erro.
 
@@ -104,11 +149,12 @@ const LancamentoArgs = LancamentoBaseSchema.extend({
   /** Opcional: se vier, precisa bater com a natureza; se não vier, é deduzido dela. */
   tipo: TipoLancamento.optional(),
   natureza: Natureza,
-  valor_centavos: Valor,
+  valor_centavos: Valor.optional().describe("Total em centavos. Só omita numa venda com itens que têm preço guardado."),
   descricao: z.string().trim().min(1).max(120),
   forma_pagamento: FormaPagamento.optional(),
   pessoa: Pessoa.nullable().optional(),
   data: Data,
+  itens: z.array(ItemVendaArgs).max(20).optional().describe("Só em venda, com Produtos e preços ligado: o que foi vendido."),
 });
 
 export const RegistrarArgs = z.object({
@@ -117,17 +163,25 @@ export const RegistrarArgs = z.object({
 
 export async function registrarLancamentos(
   args: z.infer<typeof RegistrarArgs>,
-  { repo, hoje }: ContextoFerramentas,
+  ctx: ContextoFerramentas,
 ): Promise<ExecucaoFerramenta> {
+  const { repo, hoje } = ctx;
+  const comItens = args.lancamentos.some((a) => a.natureza === "venda" && a.itens?.length);
+  const produtos = comItens ? await funcoesDeProdutos(ctx) : null;
+  const planos: (PlanoOk | null)[] = [];
   const lista = await devedores(repo);
   const avisos: string[] = [];
   const prontos: Lancamento[] = [];
 
   for (const [i, a] of args.lancamentos.entries()) {
+    const plano = produtos && a.natureza === "venda" && a.itens?.length ? planejar(a.itens, a.valor_centavos ?? null, produtos.produtos) : null;
+    const valor = a.valor_centavos ?? plano?.valor_centavos;
+    if (!valor) throw new ErroFerramenta(`lancamentos[${i}]: falta o valor. Pergunte por quanto foi. Nada foi registrado.`);
+    planos.push(plano);
     const l: Lancamento = {
       tipo: a.tipo ?? TIPO_DA_NATUREZA[a.natureza],
       natureza: a.natureza,
-      valor_centavos: a.valor_centavos,
+      valor_centavos: valor,
       descricao: a.descricao,
       forma_pagamento: a.forma_pagamento ?? null,
       pessoa: a.pessoa ?? null,
@@ -159,10 +213,27 @@ export async function registrarLancamentos(
     prontos.push(l);
   }
 
-  const criados = await repo.inserir(prontos);
+  let criados: LancamentoSalvo[] | null = null;
+  let retorno: ReturnType<typeof retornoDaVenda> | null = null;
+  if (produtos) {
+    try {
+      // Tudo numa operação só: venda, peças e contagem.
+      const r = await produtos.estoque.registrarVendas(prontos.map((lancamento, i) => ({ lancamento, itens: planos[i]?.itens ?? [] })));
+      criados = r.criados;
+      retorno = retornoDaVenda(
+        r.efeitos,
+        r.criados.flatMap((lancamento, i) => (planos[i] ? [{ lancamento, plano: planos[i] }] : [])),
+        produtos,
+      );
+    } catch (e) {
+      // Só quando nada foi gravado (banco sem a migração): a venda não se perde.
+      if (!semEstoqueNoBanco(e)) throw e;
+    }
+  }
+  criados ??= await repo.inserir(prontos);
   return {
-    resultado: { criados: criados.map(paraIA), ...(avisos.length ? { avisos } : {}) },
-    efeitos: { criados },
+    resultado: { criados: criados.map(paraIA), ...(avisos.length ? { avisos } : {}), ...retorno?.paraIA },
+    efeitos: { criados, ...(retorno ? { estoque: retorno.estoque } : {}) },
   };
 }
 
@@ -243,18 +314,85 @@ export async function listarUltimos(
   return { resultado: { lancamentos: ultimos.map(paraIA) }, efeitos: {} };
 }
 
+// --- consultar_movimentacoes -------------------------------------------------
+
+/** Até quantas movimentações voltam para a IA (o resto ela vê só nos totais e no link). */
+export const MAX_ITENS_CONSULTA = 15;
+
+export const ConsultarMovimentacoesArgs = z
+  .object({
+    de: Data,
+    ate: Data,
+    tipo: z.enum(["tudo", "entrou", "saiu"]).default("tudo"),
+    formas: z.array(z.enum(["pix", "dinheiro", "cartao", "fiado", "sem_forma"])).max(5).default([]),
+    busca: z.string().trim().max(MAX_BUSCA).default(""),
+  })
+  .refine((a) => a.de <= a.ate, { message: "de precisa ser menor ou igual a ate." });
+
+/**
+ * Lista as movimentações de um período com filtros (tipo, forma, palavra),
+ * com os totais. Se o Extrato completo estiver ligado, a tela ganha um botão
+ * para o /extrato com os mesmos filtros.
+ */
+export async function consultarMovimentacoes(
+  args: z.infer<typeof ConsultarMovimentacoesArgs>,
+  { repo, hoje, habilidades }: ContextoFerramentas,
+): Promise<ExecucaoFerramenta> {
+  const filtros = { periodo: periodoDoIntervalo(args.de, args.ate, hoje), ...args, formas: [...new Set(args.formas)] };
+  const todas = await listarFiltrados(repo, filtros);
+  const validas = todas.filter((l) => !l.anulado_em);
+  const totais = somarTotais(validas);
+  const itens = agruparPorDia(validas)
+    .flatMap((d) => d.lancamentos)
+    .slice(0, MAX_ITENS_CONSULTA);
+
+  const extratoLigado = habilidades ? await habilidades.servico.ligada("extrato_completo") : false;
+  const link = linkDoExtrato(filtros);
+  return {
+    resultado: {
+      de: args.de,
+      ate: args.ate,
+      totais: {
+        entrou_centavos: totais.entrou,
+        saiu_centavos: totais.saiu,
+        saldo_centavos: totais.saldo,
+        vendido_fiado_centavos: totais.fiado,
+        quantidade: totais.quantidade,
+      },
+      movimentacoes: itens.map(paraIA),
+      mais_antigas_fora_da_lista: Math.max(0, validas.length - itens.length),
+      extrato_ligado: extratoLigado,
+      ...(extratoLigado
+        ? { botao_na_tela: "A tela mostra um botão para abrir o extrato com estes filtros. Diga que é só tocar nele." }
+        : {}),
+    },
+    efeitos: extratoLigado ? { cartao: { tipo: "link", href: link, rotulo: "Ver no extrato" } } : {},
+  };
+}
+
 // --- desfazer_lancamento -----------------------------------------------------
 
 export const DesfazerArgs = z.object({ id: Id });
 
 export async function desfazerLancamento(
   args: z.infer<typeof DesfazerArgs>,
-  { repo }: ContextoFerramentas,
+  ctx: ContextoFerramentas,
 ): Promise<ExecucaoFerramenta> {
+  const { repo } = ctx;
   const atual = await repo.buscarPorId(args.id);
   if (!atual) throw new ErroFerramenta(`Lançamento ${args.id} não existe. Use listar_ultimos para achar o id.`);
   if (atual.anulado_em) throw new ErroFerramenta(`Lançamento ${args.id} já estava desfeito.`);
 
+  const produtos = atual.natureza === "venda" ? await funcoesDeProdutos(ctx) : null;
+  if (produtos?.contando && (await produtos.estoque.itensDe([args.id])).length) {
+    const r = await produtos.estoque.anularVenda(args.id);
+    if (!r) throw new ErroFerramenta(`Não consegui desfazer ${args.id}.`);
+    const ecos = ecosDeDevolucao(r.efeitos).map((e) => ({ ...e, lancamentoId: null }));
+    return {
+      resultado: { desfeito: paraIA(r.lancamento), pecas_devolvidas: ecos.map((e) => e.texto) },
+      efeitos: { anulado: r.lancamento, estoque: { ecos, perguntas: [] } },
+    };
+  }
   const anulado = await repo.anular(args.id);
   if (!anulado) throw new ErroFerramenta(`Não consegui desfazer ${args.id}.`);
   return { resultado: { desfeito: paraIA(anulado) }, efeitos: { anulado } };
@@ -270,6 +408,7 @@ export const CorrigirArgs = z
     forma_pagamento: FormaPagamento.optional(),
     data: Data.optional(),
     pessoa: Pessoa.nullable().optional(),
+    itens: z.array(ItemVendaArgs).min(1).max(20).optional().describe("Venda com peças: a lista NOVA completa (ex.: 'eram 4, não 3')."),
   })
   .refine((a) => Object.keys(a).some((k) => k !== "id"), {
     message: "Informe pelo menos um campo para corrigir.",
@@ -277,9 +416,10 @@ export const CorrigirArgs = z
 
 export async function corrigirLancamento(
   args: z.infer<typeof CorrigirArgs>,
-  { repo, hoje }: ContextoFerramentas,
+  ctx: ContextoFerramentas,
 ): Promise<ExecucaoFerramenta> {
-  const { id, ...campos } = args;
+  const { repo, hoje } = ctx;
+  const { id, itens, ...campos } = args;
   const atual = await repo.buscarPorId(id);
   if (!atual) throw new ErroFerramenta(`Lançamento ${id} não existe. Use listar_ultimos para achar o id.`);
   if (atual.anulado_em) throw new ErroFerramenta(`Lançamento ${id} foi desfeito e não pode ser corrigido.`);
@@ -287,11 +427,182 @@ export async function corrigirLancamento(
   const problema = violacaoDeRegra({ ...atual, ...campos }, hoje);
   if (problema) throw new ErroFerramenta(`${problema} Nada foi alterado.`);
 
+  const produtos = atual.natureza === "venda" ? await funcoesDeProdutos(ctx) : null;
+  if (itens && produtos) {
+    const antigos = await produtos.estoque.itensDe([id]);
+    if (antigos.length) {
+      const plano = planejar(itens, campos.valor_centavos ?? null, produtos.produtos);
+      const { id: _id, created_at: _c, anulado_em: _a, ...base } = atual;
+      void [_id, _c, _a];
+      const r = await produtos.estoque.substituirVenda(
+        id,
+        { ...base, ...campos, valor_centavos: plano.valor_centavos },
+        plano.itens,
+      );
+      if (!r) throw new ErroFerramenta(`Não consegui corrigir ${id}.`);
+      const retorno = retornoDaVenda(r.efeitos, [{ lancamento: r.criado, plano }], produtos);
+      return {
+        resultado: { antes: paraIA(atual), depois: paraIA(r.criado), ...retorno.paraIA },
+        efeitos: { corrigido: r.criado, substituiu: id, estoque: retorno.estoque },
+      };
+    }
+  }
+  if (Object.keys(campos).length === 0) {
+    throw new ErroFerramenta("Esta venda não tem peças ligadas: corrija o valor ou a descrição.");
+  }
+
   const corrigido = await repo.atualizar(id, campos);
   if (!corrigido) throw new ErroFerramenta(`Não consegui corrigir ${id}.`);
   return {
     resultado: { antes: paraIA(atual), depois: paraIA(corrigido) },
-    efeitos: { corrigido },
+    efeitos: { corrigido, ...(corrigido.id !== id ? { substituiu: id } : {}) },
+  };
+}
+
+// --- habilidades -------------------------------------------------------------
+
+/** Só as prontas: a IA nem vê o id das que ainda não existem. */
+const IdsProntos = () => {
+  const ids = habilidadesProntas().map((h) => h.id) as [IdHabilidade, ...IdHabilidade[]];
+  return z.enum(ids);
+};
+
+function habilidadesDo(ctx: ContextoFerramentas): ContextoHabilidades {
+  if (!ctx.habilidades) throw new ErroFerramenta("As funções extras não estão disponíveis agora. Não fale delas.");
+  return ctx.habilidades;
+}
+
+export const SugerirArgs = z.object({
+  habilidade: IdsProntos(),
+  motivo: z.string().trim().min(5).max(300),
+});
+
+export async function sugerirHabilidade(
+  args: z.infer<typeof SugerirArgs>,
+  ctx: ContextoFerramentas,
+): Promise<ExecucaoFerramenta> {
+  const h = habilidadesDo(ctx);
+  const r = await h.servico.sugerir(args.habilidade, args.motivo, h.resposta.sugeriu);
+  if (!r.ok) {
+    return { resultado: { sugerido: false, motivo: r.motivo, instrucao: "Não sugira. Responda só o que a pessoa pediu." }, efeitos: {} };
+  }
+  h.resposta.sugeriu = true;
+  const info = habilidade(args.habilidade);
+  return {
+    resultado: {
+      sugerido: true,
+      instrucao:
+        "A tela vai mostrar os botões Sim, quero e Agora não embaixo da sua resposta. Escreva UMA frase curta que cite o fato da conversa que motiva a sugestão. Não ligue nada e não insista.",
+    },
+    efeitos: {
+      cartao: { tipo: "sugestao", habilidade: info.id, nome: info.nome, frase: info.frase, resposta: null },
+    },
+  };
+}
+
+export const ResponderSugestaoArgs = z.object({ habilidade: IdsProntos(), aceitou: z.boolean() });
+
+export async function responderSugestao(
+  args: z.infer<typeof ResponderSugestaoArgs>,
+  ctx: ContextoFerramentas,
+): Promise<ExecucaoFerramenta> {
+  const h = habilidadesDo(ctx);
+  const r = await h.servico.responder(args.habilidade, args.aceitou);
+  const info = habilidade(args.habilidade);
+  const junto = r.junto.map((id) => habilidade(id).nomeComArtigo);
+  return {
+    resultado: args.aceitou
+      ? {
+          ligada: r.ligada,
+          onde: info.ondeAparece,
+          instrucao: `Diga em uma frase que ligou ${[...junto, info.nomeComArtigo].join(" e ")} e onde aparece.`,
+        }
+      : { ligada: r.ligada, instrucao: "Aceite em uma frase, sem insistir, e siga a conversa." },
+    efeitos: { habilidadesMudaram: args.aceitou, respondida: { habilidade: args.habilidade, aceitou: args.aceitou } },
+  };
+}
+
+export const LigarArgs = z.object({ habilidade: IdsProntos() });
+
+export async function ligarHabilidade(
+  args: z.infer<typeof LigarArgs>,
+  ctx: ContextoFerramentas,
+): Promise<ExecucaoFerramenta> {
+  const h = habilidadesDo(ctx);
+  const r = await h.servico.ligar(args.habilidade, "pedido");
+  const info = habilidade(args.habilidade);
+  return {
+    resultado: {
+      ligada: true,
+      ja_estava: r.jaEstava,
+      onde: info.ondeAparece,
+      ...(r.junto.length
+        ? { instrucao: `Diga que ligou ${info.nomeComArtigo} e, junto, ${r.junto.map((id) => habilidade(id).nomeComArtigo).join(" e ")}, porque um precisa do outro.` }
+        : {}),
+    },
+    efeitos: { habilidadesMudaram: !r.jaEstava || r.junto.length > 0 },
+  };
+}
+
+export const DesligarArgs = z.object({
+  habilidade: IdsProntos(),
+  /** true só depois que a pessoa disse sim à pergunta de confirmação. */
+  confirmado: z.boolean(),
+});
+
+export async function desligarHabilidade(
+  args: z.infer<typeof DesligarArgs>,
+  ctx: ContextoFerramentas,
+): Promise<ExecucaoFerramenta> {
+  const h = habilidadesDo(ctx);
+  const info = habilidade(args.habilidade);
+  if (!args.confirmado) {
+    const junto = await h.servico.dependentesLigadas(args.habilidade);
+    return {
+      resultado: {
+        desligada: false,
+        pergunte: `Vou esconder ${[info.nomeComArtigo, ...junto.map((n) => `o ${n}`)].join(" e ")}. Os registros ficam guardados. Confirma?`,
+        instrucao: "Faça exatamente esta pergunta e espere a resposta. Só chame de novo com confirmado true se a pessoa disser sim.",
+      },
+      efeitos: {},
+    };
+  }
+  const r = await h.servico.desligar(args.habilidade);
+  return {
+    resultado: {
+      desligada: true,
+      ja_estava: r.jaEstava,
+      ...(r.junto.length ? { desligadas_junto: r.junto.map((id) => habilidade(id).nome) } : {}),
+      lembrete: "Os registros continuam guardados; dá para ligar de novo no menu Mais.",
+    },
+    efeitos: { habilidadesMudaram: !r.jaEstava || r.junto.length > 0 },
+  };
+}
+
+export const SemArgs = z.object({});
+
+export async function pararSugestoes(_args: unknown, ctx: ContextoFerramentas): Promise<ExecucaoFerramenta> {
+  await habilidadesDo(ctx).servico.definirSugestoes(false);
+  return {
+    resultado: { sugestoes_ligadas: false, instrucao: "Confirme em uma frase. Diga que dá para religar no menu Mais ou pedindo." },
+    efeitos: {},
+  };
+}
+
+export async function voltarSugestoes(_args: unknown, ctx: ContextoFerramentas): Promise<ExecucaoFerramenta> {
+  await habilidadesDo(ctx).servico.definirSugestoes(true);
+  return { resultado: { sugestoes_ligadas: true }, efeitos: {} };
+}
+
+export async function mostrarHabilidades(_args: unknown, ctx: ContextoFerramentas): Promise<ExecucaoFerramenta> {
+  const itens = await habilidadesDo(ctx).servico.itensDoCartao();
+  return {
+    resultado: {
+      mostrado: true,
+      instrucao: "A tela mostra um cartão com todas as funções e o botão Ligar/Desligar de cada uma. Diga isso em uma frase; não liste tudo de novo.",
+      funcoes: itens.map((i) => ({ nome: i.nome, ligada: i.ligada, ...(i.precisa ? { observacao: i.precisa } : {}) })),
+    },
+    efeitos: { cartao: { tipo: "habilidades", itens } },
   };
 }
 
@@ -306,7 +617,7 @@ type Ferramenta = {
 export const FERRAMENTAS = {
   registrar_lancamentos: {
     descricao:
-      "Registra um ou mais lançamentos no caixa. Valores em centavos. Tudo ou nada: se um for inválido, nenhum é salvo.",
+      "Registra um ou mais lançamentos no caixa. Valores em centavos. Tudo ou nada: se um for inválido, nenhum é salvo. Com Produtos e preços ligado, venda de mercadoria leva também itens (produto, quantidade, tamanho, cor, preço de cada).",
     args: RegistrarArgs,
     executar: registrarLancamentos,
   },
@@ -322,6 +633,12 @@ export const FERRAMENTAS = {
     args: ConsultarResumoArgs,
     executar: consultarResumo,
   },
+  consultar_movimentacoes: {
+    descricao:
+      "Lista as movimentações de um período (inclusive) com filtros opcionais: tipo (entrou/saiu), formas de pagamento e uma palavra (descrição ou pessoa). Devolve os totais e até 15 movimentações, mais novas primeiro. Use para 'o que eu gastei no Pix esta semana?', 'quando vendi bolo de cenoura?'. Se o Extrato completo estiver ligado, a tela mostra um botão para abrir o extrato filtrado.",
+    args: ConsultarMovimentacoesArgs,
+    executar: consultarMovimentacoes,
+  },
   listar_ultimos: {
     descricao: "Lista os últimos lançamentos (mais recentes primeiro, até 10), com id.",
     args: ListarUltimosArgs,
@@ -336,6 +653,79 @@ export const FERRAMENTAS = {
     descricao: "Corrige campos de um lançamento pelo id (valor, descrição, forma, data ou pessoa).",
     args: CorrigirArgs,
     executar: corrigirLancamento,
+  },
+  registrar_entrada_estoque: {
+    descricao:
+      "Peças que chegaram ('chegaram 10 blusas M', 'comprei 10 blusas') ou foram devolvidas. Com valor pago, anota também a saída de dinheiro (não use registrar_lancamentos para a mesma compra). Precisa do Estoque ligado.",
+    args: EntradaArgs,
+    executar: registrarEntrada,
+  },
+  informar_contagem: {
+    descricao:
+      "A pessoa disse quantas peças TEM agora ('tenho 8 blusas M', 'contei 8', resposta a 'quantas tem agora?'). Começa a contar ou acerta a contagem. Precisa do Estoque ligado.",
+    args: ContagemArgs,
+    executar: informarContagem,
+  },
+  consultar_estoque: {
+    descricao:
+      "Preço guardado de um produto ('quanto custa a calça?') e, com o Estoque ligado, quantas peças há por tamanho e cor. Sem produto, lista todos.",
+    args: ConsultarEstoqueArgs,
+    executar: consultarEstoque,
+  },
+  atualizar_produto: {
+    descricao: "Muda nome, preço, custo ou o aviso de 'acabando' (estoque_minimo) de um produto guardado, a pedido da pessoa.",
+    args: AtualizarProdutoArgs,
+    executar: atualizarProduto,
+  },
+  arquivar_produto: {
+    descricao: "Tira um produto da lista (não apaga nada). Primeiro com confirmado false; só depois do sim, true.",
+    args: ArquivarArgs,
+    executar: arquivarProduto,
+  },
+  vincular_produto: {
+    descricao:
+      "Liga o produto a uma venda JÁ anotada que ficou sem ele (a pessoa respondeu em texto se o produto parecido é o mesmo). Use o nome do produto escolhido, ou e_produto_novo true.",
+    args: VincularArgs,
+    executar: vincularProduto,
+  },
+  sugerir_habilidade: {
+    descricao:
+      "Oferece ligar uma função extra que ajudaria AGORA, pelo contexto da conversa. Use só depois de concluir o que a pessoa pediu. O servidor pode recusar (e devolve o motivo). Nunca liga sozinha: a pessoa responde nos botões.",
+    args: SugerirArgs,
+    executar: sugerirHabilidade,
+  },
+  responder_sugestao: {
+    descricao:
+      "Registra a resposta da pessoa, em texto ou voz, a uma sugestão sua (\"pode ligar\" = aceitou true; \"não precisa\" = false).",
+    args: ResponderSugestaoArgs,
+    executar: responderSugestao,
+  },
+  ligar_habilidade: {
+    descricao: "Liga uma função extra porque a PESSOA PEDIU (\"liga o fiado\"). Vale em qualquer estado, mesmo recusada antes.",
+    args: LigarArgs,
+    executar: ligarHabilidade,
+  },
+  desligar_habilidade: {
+    descricao:
+      "Esconde uma função extra a pedido da pessoa. Primeiro chame com confirmado false (devolve a pergunta); só depois do sim, com confirmado true. Os dados não são apagados.",
+    args: DesligarArgs,
+    executar: desligarHabilidade,
+  },
+  parar_sugestoes: {
+    descricao: "A pessoa pediu para parar de receber sugestões (\"para de me sugerir coisas\").",
+    args: SemArgs,
+    executar: pararSugestoes,
+  },
+  voltar_sugestoes: {
+    descricao: "A pessoa pediu para voltar a receber sugestões.",
+    args: SemArgs,
+    executar: voltarSugestoes,
+  },
+  mostrar_habilidades: {
+    descricao:
+      "Mostra no chat um cartão com TODAS as funções extras e o botão Ligar/Desligar. Use quando a pessoa quer conhecer ou configurar o app (\"o que mais você faz?\"). Não é sugestão: vale mesmo com sugestões desligadas.",
+    args: SemArgs,
+    executar: mostrarHabilidades,
   },
 } satisfies Record<string, Ferramenta>;
 

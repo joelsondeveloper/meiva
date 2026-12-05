@@ -252,3 +252,74 @@ export const IconeEmail = (p: P) => (
     <path d="m3.5 6.5 8.5 6.5 8.5-6.5" />
   </Icone>
 );
+
+/** "Mais": quatro quadrados (outras ferramentas), como o "mais" de apps de banco. */
+export const IconeMais = (p: P) => (
+  <Icone {...p}>
+    <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" />
+    <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" />
+    <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" />
+    <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" />
+  </Icone>
+);
+
+/** Marcos: bandeira. */
+export const IconeMarco = (p: P) => (
+  <Icone {...p}>
+    <path d="M5 21V4" />
+    <path d="M5 4h11l-2 4 2 4H5" />
+  </Icone>
+);
+
+/** Círculo vazio (marco ainda não feito). */
+export const IconeCirculo = (p: P) => (
+  <Icone {...p}>
+    <circle cx="12" cy="12" r="8" />
+  </Icone>
+);
+
+/** Lupa: procurar no extrato. */
+export const IconeBuscar = (p: P) => (
+  <Icone {...p}>
+    <circle cx="11" cy="11" r="7" />
+    <path d="m20 20-4-4" />
+  </Icone>
+);
+
+/** Seta para baixo numa bandeja: baixar arquivo. */
+export const IconeBaixar = (p: P) => (
+  <Icone {...p}>
+    <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
+  </Icone>
+);
+
+/** Impressora: imprimir ou salvar em PDF. */
+export const IconeImprimir = (p: P) => (
+  <Icone {...p}>
+    <path d="M7 9V4h10v5M7 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2" />
+    <path d="M7 14h10v6H7z" />
+  </Icone>
+);
+
+/** Folha com linhas: o extrato. */
+export const IconeExtrato = (p: P) => (
+  <Icone {...p}>
+    <path d="M6 3h12v18l-3-2-3 2-3-2-3 2z" />
+    <path d="M9 8h6M9 12h6M9 16h3" />
+  </Icone>
+);
+
+/** Funil: filtros. */
+export const IconeFiltro = (p: P) => (
+  <Icone {...p}>
+    <path d="M4 5h16l-6 7v6l-4 2v-8z" />
+  </Icone>
+);
+
+/** Produtos: etiqueta de preço. */
+export const IconeProdutos = (p: P) => (
+  <Icone {...p}>
+    <path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z" />
+    <path d="M7.5 7.5h.01" />
+  </Icone>
+);

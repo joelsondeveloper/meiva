@@ -1,3 +1,7 @@
+import type { PaginaExtrato } from "@/lib/extrato/extrato";
+import type { EntradaBoasVindas } from "@/lib/habilidades/boas-vindas";
+import type { IdHabilidade } from "@/lib/habilidades/catalogo";
+import type { Visao } from "@/lib/habilidades/servico";
 import type { Correcao } from "@/lib/lancamentos/acoes";
 import type {
   MensagemChat,
@@ -116,3 +120,34 @@ export const restaurarLancamento = (id: string) =>
 /** Corrige: o servidor anula o antigo e cria o novo (o histórico fica). Valores em centavos. */
 export const corrigirLancamento = (id: string, correcao: Correcao) =>
   chamarApi<RespostaCorrigir>(`/api/lancamentos/${encodeURIComponent(id)}/corrigir`, json("POST", correcao));
+
+/** "Carregar mais" do Extrato completo: dias anteriores a `antes`, com os filtros da tela (query sem "?"). */
+export const buscarMaisExtrato = (query: string, antes: string) =>
+  chamarApi<PaginaExtrato>(`/api/extrato?${query ? `${query}&` : ""}antes=${encodeURIComponent(antes)}`, {
+    cache: "no-store",
+  });
+
+// --- funções extras (habilidades), boas-vindas e preferências ----------------
+
+/** Visão da pessoa: perfil (boas-vindas, marcos, preferências) e cada função pronta. */
+export const buscarPerfil = () => chamarApi<Visao>("/api/perfil", { cache: "no-store" });
+
+/** Uma resposta do roteiro de boas-vindas. */
+export const responderBoasVindas = (entrada: EntradaBoasVindas) =>
+  chamarApi<Visao>("/api/boas-vindas", json("POST", entrada));
+
+/** Botões Ligar/Desligar (menu Mais, cartão de funções, tela de função desligada). */
+export const ligarOuDesligar = (id: IdHabilidade, acao: "ligar" | "desligar") =>
+  chamarApi<Visao>(`/api/habilidades/${encodeURIComponent(id)}`, json("POST", { acao }));
+
+/** Botões [Sim, quero] e [Agora não] do cartão de sugestão. */
+export const responderSugestao = (habilidade: IdHabilidade, aceitou: boolean) =>
+  chamarApi<Visao>("/api/sugestoes", json("POST", { habilidade, aceitou }));
+
+/** A pessoa abriu a aba nova: tira o selo "Novo". */
+export const marcarAbaAberta = (id: IdHabilidade) =>
+  chamarApi<Visao>(`/api/habilidades/${encodeURIComponent(id)}/aberta`, { method: "POST" });
+
+/** Interruptor "Sugestões da MEIva" e esconder/mostrar o cartão de marcos. */
+export const salvarPreferencias = (preferencias: { sugestoes?: boolean; marcosEscondidos?: boolean }) =>
+  chamarApi<Visao>("/api/preferencias", json("POST", preferencias));

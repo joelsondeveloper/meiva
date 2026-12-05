@@ -50,11 +50,25 @@ describe("proxy: sem sessão", () => {
   test("acha todas as rotas de API (a lista não pode ficar vazia sem ninguém notar)", () => {
     expect(rotasDeApi().sort()).toEqual(
       [
+        "/api/boas-vindas",
+        "/api/estoque/vincular",
+        "/api/pecas/00000000-0000-4000-8000-000000000001",
+        "/api/pecas/00000000-0000-4000-8000-000000000001/contagem",
+        "/api/produtos",
+        "/api/produtos/00000000-0000-4000-8000-000000000001",
+        "/api/produtos/00000000-0000-4000-8000-000000000001/pecas",
+        "/api/extrato",
+        "/api/extrato/csv",
+        "/api/habilidades/00000000-0000-4000-8000-000000000001",
+        "/api/habilidades/00000000-0000-4000-8000-000000000001/aberta",
         "/api/interpret",
         "/api/lancamentos",
         "/api/lancamentos/00000000-0000-4000-8000-000000000001/corrigir",
         "/api/lancamentos/00000000-0000-4000-8000-000000000001/desfazer",
         "/api/lancamentos/00000000-0000-4000-8000-000000000001/restaurar",
+        "/api/perfil",
+        "/api/preferencias",
+        "/api/sugestoes",
         "/api/transcrever",
       ].sort(),
     );
@@ -69,7 +83,7 @@ describe("proxy: sem sessão", () => {
     }
   });
 
-  test.each(["/", "/resumo", "/fiados", "/fiados?pessoa=marta", "/qualquer-coisa"])(
+  test.each(["/", "/resumo", "/fiados", "/fiados?pessoa=marta", "/ferramentas", "/extrato", "/extrato/imprimir?tipo=saiu", "/qualquer-coisa"])(
     "página %s vai para /entrar (sem levar a query junto)",
     async (path) => {
       const res = await proxy(req(path));
@@ -121,7 +135,7 @@ describe("proxy: com sessão", () => {
     sessao.userId = "aaaaaaaa-0000-4000-8000-00000000000a";
   });
 
-  test.each(["/", "/resumo", "/fiados", "/api/interpret", "/api/lancamentos", "/auth/callback"])("%s passa", async (path) => {
+  test.each(["/", "/resumo", "/fiados", "/ferramentas", "/api/interpret", "/api/lancamentos", "/auth/callback"])("%s passa", async (path) => {
     const res = await proxy(req(path));
     expect(passou(res)).toBe(true);
     expect(res.cookies.get("sb-teste-auth-token")?.value).toBe("renovado");

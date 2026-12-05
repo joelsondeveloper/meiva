@@ -26,7 +26,9 @@ O WhatsApp é um canal futuro para o mesmo agente, mas ainda não existe; o chat
 | --- | --- | --- |
 | Conversa | `/` | registrar venda, gasto, fiado e recebimento; ver, anular e corrigir o que foi anotado hoje |
 | Resumo | `/resumo` | ver quanto tem no caixa, o que entrou e o que saiu |
-| Fiados | `/fiados` | ver quem deve, quanto, e registrar um pagamento |
+| Extrato completo | `/extrato` | ver tudo o que entrou e saiu, dia por dia, com busca e filtros, e levar para fora (planilha ou PDF) (função extra: entra pelo Resumo) |
+| Fiados | `/fiados` | ver quem deve, quanto, e registrar um pagamento (função extra: aparece quando ligada) |
+| Mais ferramentas | `/ferramentas` | ligar e desligar funções, ligar ou desligar as sugestões, rever os primeiros passos e sair |
 
 ## Contexto de uso
 
@@ -39,7 +41,7 @@ O WhatsApp é um canal futuro para o mesmo agente, mas ainda não existe; o chat
 Alguém que nunca viu o app precisa achar em até 5 segundos:
 1. **onde registrar uma venda:** a Conversa abre direto no campo, com três frases de exemplo;
 2. **o saldo:** "Hoje R$ …" no topo da Conversa (celular), o painel "Caixa de hoje" (computador) e a aba Resumo;
-3. **quem deve:** a aba Fiados, sempre visível com ícone e nome.
+3. **quem deve:** a aba Fiados, com ícone e nome, para quem vende fiado (ligada nas boas-vindas, numa sugestão ou no Mais).
 
 ## Compromissos de marca
 
@@ -52,6 +54,10 @@ Alguém que nunca viu o app precisa achar em até 5 segundos:
 - Não há usuários reais, depoimentos nem números de uso. **Nunca inventar** cliente, depoimento, métrica ou selo.
 - Dados fictícios de uma doceria (`MEIVA_DADOS_DEMO=1`, só fora de produção) servem para screenshots; nunca usar dados reais.
 - Screenshots em `docs/screenshots/`.
+
+## Funções extras
+
+O app começa só com o núcleo (Conversa, saldo, extrato de hoje, Resumo). O resto são funções que a pessoa liga quando precisa: nas boas-vindas, aceitando uma sugestão da MEIva, pedindo no chat ou no menu Mais. A MEIva sugere com moderação (no máximo uma por resposta; duas sugestões ignoradas seguidas pausam até o fim do dia; dois "agora não" bloqueiam por 60 dias) e nunca liga nada sozinha. Pedido explícito sempre liga. Desligar só esconde: nenhum dado é apagado.
 
 ## Princípios do produto
 
