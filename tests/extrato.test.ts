@@ -312,7 +312,7 @@ describe("filtrar, somar e agrupar", () => {
 
 describe("CSV", () => {
   test("BOM, ponto e vírgula, vírgula decimal, CRLF e total sem anuladas", () => {
-    const csv = gerarCsv([
+    const anotadas = [
       l({
         descricao: "pudim",
         valor_centavos: 5000,
@@ -336,7 +336,8 @@ describe("CSV", () => {
         valor_centavos: 700,
         anulado_em: "2026-03-10T13:00:00.000Z",
       }),
-    ]);
+    ];
+    const csv = gerarCsv(anotadas, somarTotais(anotadas));
     expect(
       csv.startsWith(
         "﻿Data;Hora;O que foi;Como;Forma;Pessoa;Entrou (R$);Saiu (R$);A receber (R$);Situação\r\n",

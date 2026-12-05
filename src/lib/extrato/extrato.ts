@@ -12,6 +12,11 @@ import type { FiltrosExtrato, FormaExtrato } from "./filtros";
  * Funções puras (menos `montarExtrato`, que só lê o repositório). Valores em
  * centavos. As regras de dinheiro são as do resto do app (calcularSaldo):
  * anulado não conta e venda fiado fica fora do saldo, somada à parte.
+ *
+ * No Supabase, filtros, totais e páginas são calculados no banco (migração
+ * 0007, que repete as regras daqui: mudou uma, mude a outra). `passaNosFiltros`,
+ * `somarTotais` e `paginar` servem ao repositório em memória e aos acertos que
+ * a tela faz nas linhas que já tem.
  */
 
 /** Uma página tem pelo menos isto de linhas, sempre fechando o dia (um dia nunca fica partido). */
@@ -37,18 +42,22 @@ export type DiaDoExtrato = {
   totais: Totais;
 };
 
-export type PaginaExtrato = {
+export type PaginaDeDias = {
   dias: DiaDoExtrato[];
-  /** Totais de TUDO o que passa nos filtros (não só desta página). */
-  totais: Totais;
   /** Passe como `antes` para a próxima página; null = acabou. */
   proximo: string | null;
 };
 
+export type PaginaExtrato = PaginaDeDias & {
+  /** Totais de TUDO o que passa nos filtros (não só desta página). */
+  totais: Totais;
+};
+
+/** Mesma regra de meiva_sem_acento no banco: tira as marcas U+0300 a U+036F. */
 const semAcento = (s: string) =>
   s
     .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
 
 function formaDoExtrato(
@@ -60,7 +69,7 @@ function formaDoExtrato(
     : "sem_forma";
 }
 
-/** Passa nos filtros de tipo, forma e busca (o período já veio do banco). */
+/** Passa nos filtros de tipo, forma e busca (o período é filtrado à parte). */
 export function passaNosFiltros(
   l: LancamentoSalvo,
   f: Pick<FiltrosExtrato, "tipo" | "formas" | "busca">,
@@ -116,11 +125,37 @@ export function ajustarTotais(
 }
 
 /**
+ * Troca linhas (pelo id) dentro dos dias que já estão na tela, pondo as novas
+ * no lugar da primeira trocada, e acerta os totais de cada dia só pela
+ * diferença (os totais vieram do banco; o dia não é somado de novo).
+ */
+export function trocarNosDias(
+  dias: readonly DiaDoExtrato[],
+  saem: readonly LancamentoSalvo[],
+  entram: readonly LancamentoSalvo[],
+): DiaDoExtrato[] {
+  const ids = new Set(saem.map((l) => l.id));
+  return dias.map((d) => {
+    const antigas = saem.filter((l) => l.data === d.data);
+    const novas = entram.filter((l) => l.data === d.data);
+    if (antigas.length === 0 && novas.length === 0) return d;
+    const i = d.lancamentos.findIndex((l) => ids.has(l.id));
+    const resto = d.lancamentos.filter((l) => !ids.has(l.id));
+    const pos = i === -1 ? resto.length : Math.min(i, resto.length);
+    return {
+      data: d.data,
+      lancamentos: [...resto.slice(0, pos), ...novas, ...resto.slice(pos)],
+      totais: ajustarTotais(d.totais, antigas, novas),
+    };
+  });
+}
+
+/**
  * Mais novo primeiro. No mesmo instante (corrigido herda o created_at do
  * antigo), o novo vem antes do anulado: lido de cima para baixo, o que vale
  * aparece primeiro.
  */
-function maisNovoPrimeiro(a: LancamentoSalvo, b: LancamentoSalvo): number {
+export function maisNovoPrimeiro(a: LancamentoSalvo, b: LancamentoSalvo): number {
   return (
     b.data.localeCompare(a.data) ||
     b.created_at.localeCompare(a.created_at) ||
@@ -142,7 +177,8 @@ export function agruparPorDia(
 }
 
 /**
- * Uma página do extrato. `antes`: só dias anteriores a esta data (cursor do
+ * Uma página de uma lista completa (repositório em memória; no Supabase é a
+ * função extrato_pagina). `antes`: só dias anteriores a esta data (cursor do
  * "Carregar mais"). Junta dias inteiros até ter LINHAS_POR_PAGINA linhas.
  */
 export function paginar(
@@ -166,25 +202,16 @@ export function paginar(
   return { dias: pagina, totais, proximo };
 }
 
-/** Lê do banco o período e aplica os outros filtros. Inclui anulados (aparecem riscados; não somam). */
-export async function listarFiltrados(
-  repo: RepositorioLancamentos,
-  f: FiltrosExtrato,
-): Promise<LancamentoSalvo[]> {
-  const doPeriodo = await repo.listar({
-    de: f.de,
-    ate: f.ate,
-    incluirAnulados: true,
-  });
-  return doPeriodo.filter((l) => passaNosFiltros(l, f));
-}
-
 export async function montarExtrato(
   repo: RepositorioLancamentos,
   f: FiltrosExtrato,
   antes: string | null = null,
 ): Promise<PaginaExtrato> {
-  return paginar(await listarFiltrados(repo, f), antes);
+  const [totais, pagina] = await Promise.all([
+    repo.totaisDoExtrato(f),
+    repo.paginaDoExtrato(f, antes, LINHAS_POR_PAGINA),
+  ]);
+  return { dias: pagina.dias, totais, proximo: pagina.proximo };
 }
 
 // --- datas por extenso ------------------------------------------------------
@@ -272,9 +299,9 @@ export const CABECALHO_CSV = [
  * decimal, BOM do UTF-8 (sem ele o Excel estraga os acentos) e quebra de
  * linha CRLF. Do dia mais antigo para o mais novo (ordem de planilha).
  * Anuladas entram com a situação "Anulado" (para conferir), mas fora dos
- * totais do rodapé.
+ * totais do rodapé. `totais` vem do repositório (somado no banco).
  */
-export function gerarCsv(filtrados: readonly LancamentoSalvo[]): string {
+export function gerarCsv(filtrados: readonly LancamentoSalvo[], totais: Totais): string {
   const linhas = [CABECALHO_CSV.join(";")];
   const ordenados = [...filtrados].sort((a, b) => -maisNovoPrimeiro(a, b));
   for (const l of ordenados) {
@@ -295,7 +322,6 @@ export function gerarCsv(filtrados: readonly LancamentoSalvo[]): string {
     ];
     linhas.push(campos.map(campoCsv).join(";"));
   }
-  const t = somarTotais(filtrados);
   linhas.push(
     [
       "",
@@ -304,9 +330,9 @@ export function gerarCsv(filtrados: readonly LancamentoSalvo[]): string {
       "",
       "",
       "",
-      valorParaCsv(t.entrou),
-      valorParaCsv(t.saiu),
-      valorParaCsv(t.fiado),
+      valorParaCsv(totais.entrou),
+      valorParaCsv(totais.saiu),
+      valorParaCsv(totais.fiado),
       "",
     ]
       .map(campoCsv)

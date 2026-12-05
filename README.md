@@ -57,7 +57,9 @@ estiver no ar (ordem completa e passos do Google em
 extras: perfil, funções ligadas e registro de sugestões) liga os Fiados de quem
 já tem fiado e marca as boas-vindas como feitas para quem já anotou algo;
 confira com `supabase/tests/habilidades.sql` (roda numa transação e desfaz
-tudo no fim). Depois, suba o app:
+tudo no fim). A `0007` (somas no banco: saldo, Resumo, extrato e fiados) é
+**obrigatória antes do deploy** do código que a usa; confira com
+`supabase/tests/somas.sql`. Depois, suba o app:
 
 ```powershell
 npm run dev   # http://localhost:3000
