@@ -2,7 +2,7 @@ import { z } from "zod";
 import { funcoesDeProdutos, retornoDaVenda } from "@/lib/agente/ferramentas-estoque";
 import { hojeBR } from "@/lib/datas";
 import { erroJson, rotaDeEstoque } from "@/lib/estoque/rota";
-import { nomeDeProduto, normalizarCor, normalizarProduto, normalizarTamanho } from "@/lib/estoque/normalizacao";
+import { nomeDeProduto, normalizarCor, normalizarTamanho } from "@/lib/estoque/normalizacao";
 import { refDoItem } from "@/lib/estoque/venda";
 
 /**
@@ -30,13 +30,6 @@ export async function POST(request: Request): Promise<Response> {
     const tamanho = normalizarTamanho(c.tamanho);
     const cor = normalizarCor(c.cor);
 
-    // Dois toques no botão não ligam duas vezes.
-    const alvo = produto ? produto.id : f.produtos.find((p) => !p.arquivado_em && p.nome_normalizado === normalizarProduto(c.nome))?.id;
-    const itens = await ctx.estoque.itensDe([venda.id]);
-    if (itens.some((i) => i.produto_id === alvo && i.tamanho === tamanho && i.cor === cor)) {
-      return erroJson("Isso já foi anotado.", 409);
-    }
-
     const r = await ctx.estoque.vincularItens(venda.id, [
       {
         ...refDoItem(nomeDeProduto(c.nome), produto ?? null, tamanho, cor, c.precoUnit || null),
@@ -45,6 +38,8 @@ export async function POST(request: Request): Promise<Response> {
       },
     ]);
     if (!r) return erroJson("Essa venda foi desfeita.", 409);
+    // Dois toques no botão: o banco só liga na primeira vez.
+    if (!r.efeitos.length) return erroJson("Isso já foi anotado.", 409);
     return retornoDaVenda(r.efeitos, [], f).estoque;
   });
 }

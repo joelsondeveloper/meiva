@@ -410,6 +410,7 @@ export async function vincularProduto(args: z.infer<typeof VincularArgs>, ctx: C
   }
   const r = await f.estoque.vincularItens(venda.id, plano.itens);
   if (!r) throw new ErroFerramenta("Não consegui ligar o produto a essa venda.");
+  if (!r.efeitos.length) throw new ErroFerramenta("Isso já estava ligado a essa venda. Nada mudou.");
   const retorno = retornoDaVenda(r.efeitos, [{ lancamento: venda, plano }], f);
   return { resultado: { ligado: true, ...retorno.paraIA }, efeitos: { estoque: retorno.estoque } };
 }

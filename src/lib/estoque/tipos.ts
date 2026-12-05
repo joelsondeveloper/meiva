@@ -133,7 +133,10 @@ export interface RepositorioEstoque {
   movimentos(pecaIds: readonly string[], limite: number): Promise<Movimento[]>;
 
   registrarVendas(vendas: readonly VendaNova[]): Promise<{ criados: LancamentoSalvo[]; efeitos: EfeitoPeca[] }>;
-  /** null = a venda não existe, está anulada ou não é venda. */
+  /**
+   * Peça que já está na venda é ignorada (efeitos vazio = nada mudou).
+   * null = a venda não existe, está anulada ou não é venda.
+   */
   vincularItens(lancamentoId: string, itens: readonly ItemNovo[]): Promise<{ efeitos: EfeitoPeca[] } | null>;
   anularVenda(id: string): Promise<{ lancamento: LancamentoSalvo; efeitos: EfeitoPeca[] } | null>;
   restaurarVenda(id: string): Promise<{ lancamento: LancamentoSalvo; efeitos: EfeitoPeca[] } | null>;

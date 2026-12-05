@@ -20,6 +20,9 @@
 --     quantidades dos movimentos com contado = true;
 --   * a venda NUNCA é barrada por estoque: a contagem pode ficar negativa, e a
 --     peça fica marcada como "conferir" até a pessoa informar quantas tem;
+--   * uma linha por peça em cada venda (restrição única): a mesma peça dita
+--     duas vezes na frase soma a quantidade, e ligar de novo uma peça que já
+--     está na venda não baixa o estoque outra vez;
 --   * nada é apagado pelo app: sem DELETE para authenticated. Quem apaga é o
 --     servidor (service_role), em "Começar do zero" e "Apagar minha conta"
 --     (0006): por isso toda tabela tem user_id com cascade e delete para ele;
@@ -92,13 +95,13 @@ create table if not exists public.lancamento_itens (
   -- só mexem na contagem dos itens com true.
   contada             boolean not null default false,
   criado_em           timestamptz not null default now(),
+  constraint lancamento_itens_venda_peca_unq unique (lancamento_id, peca_id),
   foreign key (lancamento_id, user_id) references public.lancamentos (id, user_id) on delete cascade,
   foreign key (peca_id, user_id) references public.pecas (id, user_id) on delete cascade
 );
 comment on table public.lancamento_itens is 'Liga cada venda às peças vendidas.';
 
 create index if not exists lancamento_itens_user_idx on public.lancamento_itens (user_id);
-create index if not exists lancamento_itens_lancamento_idx on public.lancamento_itens (lancamento_id);
 create index if not exists lancamento_itens_peca_idx on public.lancamento_itens (peca_id);
 
 create table if not exists public.movimentos_estoque (
@@ -282,8 +285,32 @@ begin
 end;
 $$;
 
--- Um item de venda: garante a peça, grava o item e a baixa.
-create or replace function public.estoque__vender(p_lancamento uuid, p_item jsonb)
+-- Grava uma peça numa venda. Se ela já está lá (dita duas vezes na frase),
+-- soma a quantidade e fica o preço médio por peça.
+create or replace function public.estoque__gravar_item(
+  p_lancamento uuid, p_peca uuid, p_quantidade integer, p_preco integer, p_contada boolean
+)
+returns void
+language sql
+security invoker
+set search_path = ''
+as $$
+  insert into public.lancamento_itens as i
+    (user_id, lancamento_id, peca_id, quantidade, preco_unit_centavos, contada)
+  values ((select auth.uid()), p_lancamento, p_peca, p_quantidade, p_preco, p_contada)
+  on conflict (lancamento_id, peca_id) do update set
+    preco_unit_centavos = round(
+      (i.quantidade::numeric * i.preco_unit_centavos + excluded.quantidade::numeric * excluded.preco_unit_centavos)
+      / (i.quantidade + excluded.quantidade))::integer,
+    quantidade = i.quantidade + excluded.quantidade,
+    contada = i.contada or excluded.contada
+$$;
+
+-- Um item de venda: garante a peça, grava o item e a baixa. Peça listada em
+-- p_ja_ligadas fica como está, e a função devolve null.
+create or replace function public.estoque__vender(
+  p_lancamento uuid, p_item jsonb, p_ja_ligadas uuid[] default '{}'
+)
 returns jsonb
 language plpgsql
 security invoker
@@ -297,10 +324,11 @@ declare
   v_antes   integer;
   v_contada boolean;
 begin
+  if v_peca = any (p_ja_ligadas) then return null; end if;
   select contagem into v_antes from public.pecas where id = v_peca and user_id = uid;
   v_contada := v_antes is not null;
-  insert into public.lancamento_itens (user_id, lancamento_id, peca_id, quantidade, preco_unit_centavos, contada)
-  values (uid, p_lancamento, v_peca, v_qtd, (p_item ->> 'preco_unit_centavos')::integer, v_contada);
+  perform public.estoque__gravar_item(
+    p_lancamento, v_peca, v_qtd, (p_item ->> 'preco_unit_centavos')::integer, v_contada);
   perform public.estoque__movimentar(v_peca, 'venda', -v_qtd, v_contada, p_lancamento);
   return public.estoque__efeito(v_peca, -v_qtd, v_contada, v_antes, g, p_lancamento);
 end;
@@ -372,6 +400,7 @@ end;
 $$;
 
 -- Liga peças a uma venda já anotada (ex.: depois de responder "é o mesmo produto").
+-- Peça que já estava na venda é ignorada: efeitos vazio = nada mudou.
 create or replace function public.estoque_vincular_itens(p_lancamento uuid, p_itens jsonb)
 returns jsonb
 language plpgsql
@@ -381,14 +410,21 @@ as $$
 declare
   uid     uuid := (select auth.uid());
   v_item  jsonb;
+  v_ja    uuid[];
+  v_feito jsonb;
   efeitos jsonb := '[]'::jsonb;
 begin
   perform 1 from public.lancamentos
     where id = p_lancamento and user_id = uid and natureza = 'venda' and anulado_em is null
     for update;
   if not found then return null; end if;
+  -- Lido DEPOIS de travar a venda: uma segunda chamada ao mesmo tempo espera
+  -- aqui e então enxerga o que a primeira ligou.
+  v_ja := array(select peca_id from public.lancamento_itens
+                 where lancamento_id = p_lancamento and user_id = uid);
   for v_item in select value from jsonb_array_elements(p_itens) loop
-    efeitos := efeitos || public.estoque__vender(p_lancamento, v_item);
+    v_feito := public.estoque__vender(p_lancamento, v_item, v_ja);
+    if v_feito is not null then efeitos := efeitos || v_feito; end if;
   end loop;
   return jsonb_build_object('efeitos', efeitos);
 end;
@@ -486,9 +522,9 @@ begin
     if v_contada is null then
       select contagem is not null into v_contada from public.pecas where id = v_peca and user_id = uid;
     end if;
-    insert into public.lancamento_itens (user_id, lancamento_id, peca_id, quantidade, preco_unit_centavos, contada)
-    values (uid, v_novo.id, v_peca, (v_item ->> 'quantidade')::integer,
-            (v_item ->> 'preco_unit_centavos')::integer, v_contada);
+    perform public.estoque__gravar_item(
+      v_novo.id, v_peca, (v_item ->> 'quantidade')::integer,
+      (v_item ->> 'preco_unit_centavos')::integer, v_contada);
     garantias := jsonb_set(garantias, array[v_peca::text], g);
   end loop;
 

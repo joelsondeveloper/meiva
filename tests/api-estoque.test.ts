@@ -53,6 +53,18 @@ describe("rotas de produtos e estoque", () => {
     expect((await estoqueDe(USUARIO_A).listar())[0].arquivado_em).not.toBeNull();
   });
 
+  test("dois pedidos ao mesmo tempo para ligar o mesmo item baixam o estoque uma vez só", async () => {
+    const { produto_id } = await blusa();
+    const [venda] = await repoDe(USUARIO_A).inserir([
+      { tipo: "entrada", natureza: "venda", valor_centavos: 4500, descricao: "blusinha", forma_pagamento: "pix", pessoa: null, data: "2026-03-10" },
+    ]);
+    const corpo = { lancamentoId: venda.id, produtoId: produto_id, nome: "Blusa", tamanho: "M", cor: null, quantidade: 1, precoUnit: 4500 };
+    const respostas = await Promise.all([vincular(req(corpo)), vincular(req(corpo))]);
+    expect(respostas.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect((await estoqueDe(USUARIO_A).listar())[0].pecas[0].contagem).toBe(4);
+    expect(await estoqueDe(USUARIO_A).itensDe([venda.id])).toHaveLength(1);
+  });
+
   test("ligar venda ao produto parecido só uma vez; anular devolve com eco", async () => {
     const { produto_id } = await blusa();
     const [venda] = await repoDe(USUARIO_A).inserir([

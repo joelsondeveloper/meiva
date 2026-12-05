@@ -184,6 +184,82 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
+-- 1c. A mesma peça nunca entra duas vezes na mesma venda
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  r       jsonb;
+  v_peca  uuid;
+  v_venda uuid;
+  v_novo  uuid;
+  v_item  jsonb;
+  n       integer;
+begin
+  r := public.estoque_contar('{"nome":"Short","nome_normalizado":"short","tamanho":"M","cor":null}', 10);
+  v_peca := (r ->> 'peca_id')::uuid;
+  insert into public.lancamentos (user_id, tipo, natureza, valor_centavos, descricao, forma_pagamento, data)
+  values ('aaaaaaaa-7777-4000-8000-00000000000a', 'entrada', 'venda', 6000, 'shortinho', 'pix', '2026-12-01')
+  returning id into v_venda;
+  v_item := jsonb_build_object('nome', 'Short', 'nome_normalizado', 'short', 'tamanho', 'M', 'cor', null,
+                               'quantidade', 2, 'preco_unit_centavos', 3000);
+
+  -- Duas chamadas seguidas para o mesmo item: o estoque baixa uma vez só.
+  r := public.estoque_vincular_itens(v_venda, jsonb_build_array(v_item));
+  if jsonb_array_length(r -> 'efeitos') <> 1 then raise exception 'FALHOU: a primeira ligação não aconteceu'; end if;
+  r := public.estoque_vincular_itens(v_venda, jsonb_build_array(v_item));
+  if r -> 'efeitos' <> '[]'::jsonb then raise exception 'FALHOU: a segunda ligação deveria não fazer nada'; end if;
+  if (select contagem from public.pecas where id = v_peca) <> 8 then
+    raise exception 'FALHOU: estoque deveria baixar uma vez só (8), está %', (select contagem from public.pecas where id = v_peca);
+  end if;
+  select count(*) into n from public.lancamento_itens where lancamento_id = v_venda and quantidade = 2;
+  if n <> 1 then raise exception 'FALHOU: deveria haver um item de 2, há %', n; end if;
+  select count(*) into n from public.movimentos_estoque where lancamento_id = v_venda;
+  if n <> 1 then raise exception 'FALHOU: deveria haver um movimento da venda, há %', n; end if;
+
+  -- O próprio banco recusa a linha repetida.
+  begin
+    insert into public.lancamento_itens (user_id, lancamento_id, peca_id, quantidade, preco_unit_centavos)
+    values ('aaaaaaaa-7777-4000-8000-00000000000a', v_venda, v_peca, 1, 1);
+    raise exception 'FALHOU: a mesma peça entrou duas vezes na venda';
+  exception when unique_violation then
+    null;
+  end;
+
+  -- A mesma peça duas vezes na mesma frase: um item só, com a soma.
+  r := public.estoque_registrar_venda(jsonb_build_array(jsonb_build_object(
+    'lancamento', jsonb_build_object('tipo', 'entrada', 'natureza', 'venda', 'valor_centavos', 10000,
+      'descricao', '3 shorts', 'forma_pagamento', 'pix', 'pessoa', null, 'data', '2026-12-01'),
+    'itens', jsonb_build_array(
+      v_item || '{"quantidade":1,"preco_unit_centavos":4000}',
+      v_item || '{"quantidade":2,"preco_unit_centavos":3000}'))));
+  v_venda := (r -> 'criados' -> 0 ->> 'id')::uuid;
+  select count(*) into n from public.lancamento_itens
+   where lancamento_id = v_venda and quantidade = 3 and preco_unit_centavos = 3333;
+  if n <> 1 or (select count(*) from public.lancamento_itens where lancamento_id = v_venda) <> 1 then
+    raise exception 'FALHOU: a peça repetida na frase deveria virar um item de 3';
+  end if;
+  if (select contagem from public.pecas where id = v_peca) <> 5 then raise exception 'FALHOU: a soma não baixou 3'; end if;
+
+  -- Na correção também.
+  r := public.estoque_substituir_venda(
+    v_venda,
+    '{"tipo":"entrada","natureza":"venda","valor_centavos":12000,"descricao":"4 shorts","forma_pagamento":"pix","pessoa":null,"data":"2026-12-01"}',
+    jsonb_build_array(
+      jsonb_build_object('peca_id', v_peca, 'quantidade', 2, 'preco_unit_centavos', 3000),
+      jsonb_build_object('peca_id', v_peca, 'quantidade', 2, 'preco_unit_centavos', 3000)));
+  v_novo := (r -> 'criado' ->> 'id')::uuid;
+  select count(*) into n from public.lancamento_itens where lancamento_id = v_novo and quantidade = 4;
+  if n <> 1 or (select contagem from public.pecas where id = v_peca) <> 4 then
+    raise exception 'FALHOU: correção com peça repetida deveria virar um item de 4 e deixar 4 peças';
+  end if;
+  if (select sum(quantidade) from public.movimentos_estoque where peca_id = v_peca and contado) <> 4 then
+    raise exception 'FALHOU: contagem diferente da soma dos movimentos';
+  end if;
+  raise notice 'ok: ligar duas vezes baixa uma vez só; peça repetida na venda soma';
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
 -- 2. Isolamento: A não vê nem mexe em nada de B
 -- ---------------------------------------------------------------------------
 do $$

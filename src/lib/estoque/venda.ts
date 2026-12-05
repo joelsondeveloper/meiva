@@ -1,4 +1,5 @@
 import { procurarProduto } from "./correspondencia";
+import { juntarItens } from "./efeitos";
 import { nomeDeProduto, normalizarCor, normalizarProduto, normalizarTamanho, rotuloPeca } from "./normalizacao";
 import type { ItemNovo, Peca, ProdutoComPecas, RefPeca } from "./tipos";
 
@@ -100,6 +101,23 @@ function resolver(pedido: ItemPedido, produtos: readonly ProdutoComPecas[]): Res
   };
 }
 
+/** Junta o que a frase repete: mesma peça = mesma chave. */
+function somarRepetidos<T extends { quantidade: number; preco_unit_centavos: number }>(
+  lista: readonly T[],
+  chave: (item: T) => string,
+): T[] {
+  const juntos = new Map<string, T>();
+  for (const item of lista) {
+    const k = chave(item);
+    const ja = juntos.get(k);
+    juntos.set(k, ja ? juntarItens(ja, item) : item);
+  }
+  return [...juntos.values()];
+}
+
+const chaveDoItem = (i: ItemNovo) =>
+  "peca_id" in i ? i.peca_id : JSON.stringify(["produto_id" in i ? i.produto_id : i.nome_normalizado, i.tamanho, i.cor]);
+
 /** A peça que o item descreve (acha ou cria no banco). */
 export function refDoItem(
   falado: string,
@@ -198,8 +216,9 @@ export function planejarVenda(
   return {
     ok: true,
     valor_centavos: valorDito ?? unidades.reduce((s, u, i) => s + (u.unit ?? 0) * lista[i].pedido.quantidade, 0),
-    itens,
-    parecidos,
+    itens: somarRepetidos(itens, chaveDoItem),
+    // Uma pergunta por peça: a segunda resposta não teria o que ligar.
+    parecidos: somarRepetidos(parecidos, (p) => JSON.stringify([normalizarProduto(p.falado), p.tamanho, p.cor])),
     precos: [...precos.values()],
     usados,
   };

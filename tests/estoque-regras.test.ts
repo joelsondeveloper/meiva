@@ -113,6 +113,23 @@ describe("preço", () => {
   });
 });
 
+describe("peça repetida na frase", () => {
+  test("vira um item só, e parecido pergunta uma vez", () => {
+    const blusas = (quantidade: number) => ({ produto: "blusa", tamanho: "M", quantidade, preco_unit_centavos: 5000 });
+    expect(planejarVenda([blusas(1), blusas(2)], null, [])).toMatchObject({ ok: true, valor_centavos: 15000, itens: [{ quantidade: 3 }] });
+    const p = planejarVenda(
+      [
+        { produto: "blusinha", quantidade: 1, preco_unit_centavos: 4000 },
+        { produto: "blusinhas", quantidade: 2, preco_unit_centavos: 4000 },
+      ],
+      null,
+      [produto("Blusa")],
+    );
+    expect(p).toMatchObject({ ok: true, parecidos: [{ quantidade: 3 }] });
+    expect(p.ok && p.parecidos).toHaveLength(1);
+  });
+});
+
 describe("efeitos na contagem", () => {
   test("peça não contada só ganha histórico", () => {
     const passo = aoVender("a", null, 2);
@@ -266,6 +283,37 @@ describe("repositório com estoque", () => {
       ["estoque_produtos", {}],
       ["estoque_itens_de", { p_lancamentos: ["l1", "l2"] }],
     ]);
+  });
+
+  test("ligar duas vezes o mesmo item baixa o estoque uma vez só", async () => {
+    const m = montar();
+    const id = await blusaContada(m, 10);
+    const [solta] = await m.base.inserir([venda(5000)]);
+    const item = { peca_id: id, quantidade: 2, preco_unit_centavos: 2500 };
+    const duas = await Promise.all([m.estoque.vincularItens(solta.id, [item]), m.estoque.vincularItens(solta.id, [item])]);
+    expect(duas.map((r) => r!.efeitos.length).sort()).toEqual([0, 1]);
+    expect(await contagem(m)).toBe(8);
+    expect(await m.estoque.itensDe([solta.id])).toMatchObject([{ quantidade: 2 }]);
+    await confere(m, id);
+  });
+
+  test("a mesma peça duas vezes na venda vira um item com a soma", async () => {
+    const m = montar();
+    const id = await blusaContada(m, 10);
+    const { criados } = await m.estoque.registrarVendas([
+      {
+        lancamento: venda(10000),
+        itens: [
+          { peca_id: id, quantidade: 1, preco_unit_centavos: 4000 },
+          { peca_id: id, quantidade: 2, preco_unit_centavos: 3000 },
+        ],
+      },
+    ]);
+    expect(await m.estoque.itensDe([criados[0].id])).toMatchObject([{ quantidade: 3, preco_unit_centavos: 3333 }]);
+    expect(await contagem(m)).toBe(7);
+    await m.repo.anular(criados[0].id);
+    expect(await contagem(m)).toBe(10);
+    await confere(m, id);
   });
 
   test("nome repetido entre ativos é recusado", async () => {

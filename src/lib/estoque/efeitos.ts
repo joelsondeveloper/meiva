@@ -27,6 +27,13 @@ export function aplicar(
   return { contagem: nova, conferir: conferir || nova < 0 };
 }
 
+/** A mesma peça duas vezes numa venda: soma, com o preço médio por peça (como estoque__gravar_item). */
+export function juntarItens<T extends { quantidade: number; preco_unit_centavos: number }>(a: T, b: T): T {
+  const quantidade = a.quantidade + b.quantidade;
+  const total = a.quantidade * a.preco_unit_centavos + b.quantidade * b.preco_unit_centavos;
+  return { ...a, quantidade, preco_unit_centavos: Math.round(total / quantidade) };
+}
+
 export function aoVender(peca_id: string, contagem: number | null, quantidade: number): Passo {
   return { peca_id, tipo: "venda", quantidade: -quantidade, contado: contagem !== null };
 }

@@ -1,6 +1,6 @@
 import type { RepositorioMemoria } from "@/lib/agente/repositorio-memoria";
 import type { Lancamento } from "@/lib/interpreter/schema";
-import { aoAnular, aoChegar, aoContar, aoCorrigir, aoRestaurar, aoVender, aplicar, contadaNaCorrecao, podeAjustar, type Passo } from "./efeitos";
+import { aoAnular, aoChegar, aoContar, aoCorrigir, aoRestaurar, aoVender, aplicar, contadaNaCorrecao, juntarItens, podeAjustar, type Passo } from "./efeitos";
 import {
   ErroEstoque,
   ErroNomeRepetido,
@@ -162,18 +162,28 @@ export class RepositorioEstoqueMemoria implements RepositorioEstoque {
     return this.efeito(g, passo, antes, lancamentoId);
   }
 
-  private vender(lancamentoId: string, item: ItemNovo): EfeitoPeca {
-    const g = this.garantir(item);
-    const passo = aoVender(g.peca.id, g.peca.contagem, item.quantidade);
+  /** Uma linha por peça em cada venda: repetida, soma. */
+  private gravarItem(lancamentoId: string, peca_id: string, item: ItemNovo, contada: boolean) {
+    const ja = this.itensDo(lancamentoId).find((i) => i.peca_id === peca_id);
+    if (ja) {
+      Object.assign(ja, juntarItens(ja, { ...ja, quantidade: item.quantidade, preco_unit_centavos: item.preco_unit_centavos }));
+      ja.contada ||= contada;
+      return;
+    }
     this.banco.itens.push({
       id: this.id(),
       lancamento_id: lancamentoId,
-      peca_id: g.peca.id,
+      peca_id,
       quantidade: item.quantidade,
       preco_unit_centavos: item.preco_unit_centavos,
-      contada: passo.contado,
+      contada,
       user_id: this.userId,
     });
+  }
+
+  private vender(lancamentoId: string, item: ItemNovo, g = this.garantir(item)): EfeitoPeca {
+    const passo = aoVender(g.peca.id, g.peca.contagem, item.quantidade);
+    this.gravarItem(lancamentoId, g.peca.id, item, passo.contado);
     return this.passoComEfeito(passo, lancamentoId, g);
   }
 
@@ -219,7 +229,13 @@ export class RepositorioEstoqueMemoria implements RepositorioEstoque {
   async vincularItens(lancamentoId: string, itens: readonly ItemNovo[]) {
     const l = await this.lancamentos.buscarPorId(lancamentoId);
     if (!l || l.anulado_em || l.natureza !== "venda") return null;
-    return { efeitos: itens.map((i) => this.vender(lancamentoId, i)) };
+    // Peça que já estava na venda é ignorada: efeitos vazio = nada mudou.
+    const ja = new Set(this.itensDo(lancamentoId).map((i) => i.peca_id));
+    const efeitos = itens.flatMap((item) => {
+      const g = this.garantir(item);
+      return ja.has(g.peca.id) ? [] : [this.vender(lancamentoId, item, g)];
+    });
+    return { efeitos };
   }
 
   async anularVenda(id: string) {
@@ -239,22 +255,12 @@ export class RepositorioEstoqueMemoria implements RepositorioEstoque {
     if (!feito) return null;
     const antigos = this.itensDo(id);
     const garantias = new Map<string, Garantia>();
-    const novos = itens.map((item) => {
+    for (const item of itens) {
       const g = this.garantir(item);
       garantias.set(g.peca.id, g);
-      const guardado = {
-        id: this.id(),
-        lancamento_id: feito.criado.id,
-        peca_id: g.peca.id,
-        quantidade: item.quantidade,
-        preco_unit_centavos: item.preco_unit_centavos,
-        contada: contadaNaCorrecao(antigos, g.peca.id, g.peca.contagem),
-        user_id: this.userId,
-      };
-      this.banco.itens.push(guardado);
-      return guardado;
-    });
-    const efeitos = aoCorrigir(antigos, novos).map((p) => this.passoComEfeito(p, feito.criado.id, garantias.get(p.peca_id)));
+      this.gravarItem(feito.criado.id, g.peca.id, item, contadaNaCorrecao(antigos, g.peca.id, g.peca.contagem));
+    }
+    const efeitos = aoCorrigir(antigos, this.itensDo(feito.criado.id)).map((p) => this.passoComEfeito(p, feito.criado.id, garantias.get(p.peca_id)));
     return { ...feito, efeitos };
   }
 
