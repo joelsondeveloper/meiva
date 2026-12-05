@@ -54,7 +54,7 @@ export async function contextoDaRequisicao(): Promise<Contexto | null> {
       repo,
       cotas: cotas.paraUsuario(USUARIO_DEMO),
       habilidades: criarServicoHabilidades(habilidades),
-      conta: criarContaMemoria({ lancamentos: repo, habilidades, zerarCotas: () => cotas.limparDe(USUARIO_DEMO) }),
+      conta: criarContaMemoria({ lancamentos: repo, habilidades, apagarCotas: () => cotas.limparDe(USUARIO_DEMO) }),
     };
   }
 

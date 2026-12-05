@@ -119,13 +119,24 @@ describe("rotas da conta", () => {
     expect(visao.habilidades.find((h: { id: string }) => h.id === "fiado").ligada).toBe(false);
   });
 
-  test("zerar devolve a cota do dia só para quem zerou", async () => {
+  test("zerar não renova a cota do dia", async () => {
+    reiniciarSessao({ mensagens: 1, audios: 1 });
+    const a = sessaoFalsa.cotas.paraUsuario(USUARIO_A);
+    await a.consumir("mensagens");
+    await a.consumir("audios");
+    expect((await post(rotaZerar)).status).toBe(200);
+    expect((await a.consumir("mensagens")).ok).toBe(false);
+    expect((await a.consumir("audios")).ok).toBe(false);
+  });
+
+  // Limitação conhecida: no banco o uso_diario some por cascade junto com a conta.
+  test("apagar a conta leva junto o uso do dia, só o dela", async () => {
     reiniciarSessao({ mensagens: 1, audios: 1 });
     const a = sessaoFalsa.cotas.paraUsuario(USUARIO_A);
     const b = sessaoFalsa.cotas.paraUsuario(USUARIO_B);
     await a.consumir("mensagens");
     await b.consumir("mensagens");
-    await post(rotaZerar);
+    await post(rotaApagar);
     expect((await a.consumir("mensagens")).ok).toBe(true);
     expect((await b.consumir("mensagens")).ok).toBe(false);
   });

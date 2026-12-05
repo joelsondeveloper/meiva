@@ -109,7 +109,8 @@ proxy.ts (sessão) ─▶ rate limit ─▶ agente (LLM via OpenRouter, function
 - **Desfazer é soft delete**: a linha fica no banco com `anulado_em`
   preenchido e deixa de contar em tudo. Nada é apagado de verdade.
 - **Seus dados** (menu Mais): "Começar do zero" (`POST /api/conta/zerar`,
-  função `zerar_dados_da_conta` da migration `0006`) e "Apagar minha conta"
+  função `zerar_dados_da_conta` da migration `0006`, que preserva o
+  `uso_diario` para não renovar a cota do dia) e "Apagar minha conta"
   (`POST /api/conta/apagar`) são os únicos caminhos que apagam de verdade. As
   duas rotas agem só sobre a conta da sessão. `GET /api/conta` conta o que
   será apagado e `GET /api/conta/csv` baixa tudo. Texto para a pessoa:

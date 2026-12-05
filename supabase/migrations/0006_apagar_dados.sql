@@ -72,17 +72,21 @@ $$;
 -- ---------------------------------------------------------------------------
 -- 2. Começar do zero
 -- ---------------------------------------------------------------------------
--- Apaga as linhas da pessoa em TODA tabela pública com user_id (inclusive as
--- que vierem depois, como as do estoque), mantendo a conta em auth.users e o
--- e-mail em convidados. Uma chamada = uma transação: ou apaga tudo, ou nada.
+-- Apaga as linhas da pessoa em toda tabela pública com user_id (inclusive as
+-- que vierem depois, como as do estoque), MENOS uso_diario: zerar não pode
+-- renovar a cota do dia. Mantém a conta em auth.users e o e-mail em
+-- convidados. Uma chamada = uma transação: ou apaga tudo, ou nada.
+--
+-- uso_diario só some ao apagar a conta (cascade). Limitação conhecida: quem
+-- apaga a conta e entra de novo ganha outro user_id e começa com a cota cheia.
 --
 -- Ordem das FKs: se uma tabela ainda é referenciada por outra (sem cascade), o
 -- delete dela falha, fica para a volta seguinte e entra depois da filha. Se uma
 -- volta inteira não conseguir apagar nada, a função falha e desfaz tudo.
 --
 -- Só a service_role chama (o servidor passa o id da sessão). Se authenticated
--- pudesse chamar, daria para zerar a cota diária direto do navegador, sem o
--- limite de taxa da rota.
+-- pudesse chamar, daria para apagar tudo direto do navegador, sem o limite de
+-- taxa da rota.
 
 create or replace function public.zerar_dados_da_conta(p_user_id uuid)
 returns void
@@ -109,7 +113,8 @@ begin
      and not c.relispartition
      and a.attname = 'user_id'
      and a.atttypid = 'uuid'::regtype
-     and not a.attisdropped;
+     and not a.attisdropped
+     and c.relname <> 'uso_diario';  -- a cota do dia continua valendo
 
   while cardinality(v_pendentes) > 0 loop
     v_restantes := '{}';
@@ -131,7 +136,7 @@ end;
 $$;
 
 comment on function public.zerar_dados_da_conta(uuid) is
-  '"Começar do zero": apaga as linhas da pessoa em toda tabela pública com user_id. Mantém a conta. Só service_role.';
+  '"Começar do zero": apaga as linhas da pessoa em toda tabela pública com user_id, menos uso_diario. Mantém a conta. Só service_role.';
 
 revoke all on function public.zerar_dados_da_conta(uuid) from public, anon, authenticated;
 grant execute on function public.zerar_dados_da_conta(uuid) to service_role;

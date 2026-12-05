@@ -56,7 +56,7 @@ export function contextoFalso(): Contexto | null {
     conta: criarContaMemoria({
       lancamentos: repoDe(userId),
       habilidades: habilidadesDe(userId),
-      zerarCotas: () => cotas.limparDe(userId),
+      apagarCotas: () => cotas.limparDe(userId),
       encerrar: () => {
         sessaoFalsa.userId = null;
       },

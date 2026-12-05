@@ -127,7 +127,8 @@ begin
 end;
 $$;
 
--- 2. Zerar A (como o servidor faz, com a service_role): nada de B muda.
+-- 2. Zerar A (como o servidor faz, com a service_role): a cota do dia de A
+--    fica, e nada de B muda.
 reset role;
 set local role service_role;
 select public.zerar_dados_da_conta('aaaaaaaa-6666-4000-8000-00000000000a');
@@ -137,15 +138,18 @@ do $$
 declare
   n bigint;
 begin
+  select count(*) into n from public.uso_diario
+   where user_id = 'aaaaaaaa-6666-4000-8000-00000000000a' and dia = date '2026-12-01' and mensagens = 5;
+  if n <> 1 then raise exception 'FALHOU: zerar mexeu na cota do dia de A'; end if;
   n := pg_temp.linhas_de('aaaaaaaa-6666-4000-8000-00000000000a');
-  if n <> 0 then raise exception 'FALHOU: sobraram % linha(s) de A depois de zerar', n; end if;
+  if n <> 1 then raise exception 'FALHOU: depois de zerar, A deveria ter só a linha de uso_diario, tem %', n; end if;
   n := pg_temp.linhas_de('bbbbbbbb-6666-4000-8000-00000000000b');
   if n <> 7 then raise exception 'FALHOU: B deveria continuar com 7 linhas, tem %', n; end if;
   select count(*) into n from auth.users where id = 'aaaaaaaa-6666-4000-8000-00000000000a';
   if n <> 1 then raise exception 'FALHOU: zerar apagou a conta de A'; end if;
   select count(*) into n from public.convidados where email = 'apagar-a@example.test';
   if n <> 1 then raise exception 'FALHOU: zerar tirou A de convidados'; end if;
-  raise notice 'ok: zerar A não toca em B e mantém a conta';
+  raise notice 'ok: zerar A mantém a conta e a cota do dia, sem tocar em B';
 end;
 $$;
 

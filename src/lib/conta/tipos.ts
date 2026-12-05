@@ -13,7 +13,7 @@ export interface Conta {
   lancamentos(): Promise<LancamentoSalvo[]>;
   /** 0 enquanto a tabela de produtos não existir. */
   contarProdutos(): Promise<number>;
-  /** "Começar do zero": apaga os dados e mantém a conta e o login. */
+  /** "Começar do zero": apaga os dados e mantém a conta, o login e a cota do dia. */
   zerar(): Promise<void>;
   /** "Apagar minha conta": apaga a conta e os dados e encerra a sessão. */
   apagar(): Promise<void>;

@@ -56,14 +56,15 @@ apaga nada.
 
 ## Começar do zero
 
-Apaga tudo o que você anotou e o seu jeito de usar o app, mas **mantém a conta**.
+Apaga tudo o que você anotou e o seu jeito de usar o app, mas **mantém a conta**
+e o contador de uso do dia.
 
 1. Abra **Mais > Seus dados** e toque em **Começar do zero**.
 2. Leia o que será apagado e toque em **Continuar**.
 3. Toque em **Sim, apagar tudo**.
 
-Depois disso o app mostra as boas-vindas, como no primeiro dia. O contador de
-uso do dia também zera.
+Depois disso o app mostra as boas-vindas, como no primeiro dia. Só o contador
+de uso do dia continua: começar do zero não renova o limite diário.
 
 ## Apagar a conta
 
