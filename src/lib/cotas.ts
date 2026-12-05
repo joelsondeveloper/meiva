@@ -79,6 +79,9 @@ export function criarCotasMemoria(limites: Limites = lerLimites(), agora: () => 
     limpar() {
       usados.clear();
     },
+    limparDe(userId: string) {
+      for (const chave of usados.keys()) if (chave.startsWith(`${userId}|`)) usados.delete(chave);
+    },
   };
 }
 

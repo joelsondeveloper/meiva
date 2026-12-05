@@ -9,7 +9,7 @@ import type {
 } from "./tipos";
 
 const TABELA = "lancamentos";
-const COLUNAS =
+export const COLUNAS_LANCAMENTO =
   "id, tipo, natureza, valor_centavos, descricao, forma_pagamento, pessoa, data, created_at, anulado_em";
 
 /** Falha de leitura/escrita no banco. */
@@ -54,7 +54,7 @@ export function criarRepositorioSupabase(supabase: SupabaseClient, userId: strin
       .eq("id", id)
       .eq("user_id", userId)
       .is("anulado_em", null)
-      .select(COLUNAS)
+      .select(COLUNAS_LANCAMENTO)
       .maybeSingle();
     if (error) falha("desfazer lançamento", error);
     return (data ?? null) as LancamentoSalvo | null;
@@ -66,7 +66,7 @@ export function criarRepositorioSupabase(supabase: SupabaseClient, userId: strin
       .eq("id", id)
       .eq("user_id", userId)
       .not("anulado_em", "is", null)
-      .select(COLUNAS)
+      .select(COLUNAS_LANCAMENTO)
       .maybeSingle();
     if (error) falha("restaurar lançamento", error);
     return (data ?? null) as LancamentoSalvo | null;
@@ -87,7 +87,7 @@ export function criarRepositorioSupabase(supabase: SupabaseClient, userId: strin
     if (!anulado) return null;
     const { data, error } = await db()
       .insert({ ...paraLinha(novo), created_at: anulado.created_at })
-      .select(COLUNAS)
+      .select(COLUNAS_LANCAMENTO)
       .single();
     if (error) {
       await restaurar(id).catch(() => undefined);
@@ -99,13 +99,13 @@ export function criarRepositorioSupabase(supabase: SupabaseClient, userId: strin
   return {
     async inserir(lancamentos: readonly Lancamento[]) {
       if (lancamentos.length === 0) return [];
-      const { data, error } = await db().insert(lancamentos.map(paraLinha)).select(COLUNAS);
+      const { data, error } = await db().insert(lancamentos.map(paraLinha)).select(COLUNAS_LANCAMENTO);
       if (error) falha("salvar lançamentos", error);
       return (data ?? []) as LancamentoSalvo[];
     },
 
     async listar(filtro: FiltroLancamentos = {}) {
-      let q = db().select(COLUNAS).eq("user_id", userId);
+      let q = db().select(COLUNAS_LANCAMENTO).eq("user_id", userId);
       if (!filtro.incluirAnulados) q = q.is("anulado_em", null);
       if (filtro.de) q = q.gte("data", filtro.de);
       if (filtro.ate) q = q.lte("data", filtro.ate);
@@ -118,7 +118,7 @@ export function criarRepositorioSupabase(supabase: SupabaseClient, userId: strin
 
     async listarFiados() {
       const { data, error } = await db()
-        .select(COLUNAS)
+        .select(COLUNAS_LANCAMENTO)
         .eq("user_id", userId)
         .is("anulado_em", null)
         .or("forma_pagamento.eq.fiado,natureza.eq.recebimento_fiado")
@@ -129,7 +129,7 @@ export function criarRepositorioSupabase(supabase: SupabaseClient, userId: strin
 
     async ultimos(n: number) {
       const { data, error } = await db()
-        .select(COLUNAS)
+        .select(COLUNAS_LANCAMENTO)
         .eq("user_id", userId)
         .is("anulado_em", null)
         .order("created_at", { ascending: false })
@@ -139,7 +139,7 @@ export function criarRepositorioSupabase(supabase: SupabaseClient, userId: strin
     },
 
     async buscarPorId(id: string) {
-      const { data, error } = await db().select(COLUNAS).eq("id", id).eq("user_id", userId).maybeSingle();
+      const { data, error } = await db().select(COLUNAS_LANCAMENTO).eq("id", id).eq("user_id", userId).maybeSingle();
       if (error) falha("buscar lançamento", error);
       return (data ?? null) as LancamentoSalvo | null;
     },
@@ -154,7 +154,7 @@ export function criarRepositorioSupabase(supabase: SupabaseClient, userId: strin
         .eq("id", id)
         .eq("user_id", userId)
         .is("anulado_em", null)
-        .select(COLUNAS)
+        .select(COLUNAS_LANCAMENTO)
         .maybeSingle();
       if (error) falha("corrigir lançamento", error);
       return (data ?? null) as LancamentoSalvo | null;

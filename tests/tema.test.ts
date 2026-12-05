@@ -42,7 +42,7 @@ const TOKENS = [
   "acento", "acento-forte", "sobre-acento", "foco",
   "heroi", "sobre-heroi", "heroi-suave",
   "entrada", "entrada-suave", "saida", "saida-suave",
-  "fiado", "fiado-suave", "erro", "erro-suave",
+  "fiado", "fiado-suave", "erro", "erro-suave", "sobre-erro",
   "marca", "marca-cursor", "veu",
 ];
 
@@ -66,6 +66,7 @@ const PARES_TEXTO: [string, string][] = [
   ["sobre-primaria", "primaria-forte"],
   ["sobre-acento", "acento"],
   ["sobre-acento", "acento-forte"],
+  ["sobre-erro", "erro"],
   ["primaria", "primaria-suave"],
   ["heroi-suave", "heroi"],
   ["texto-suave", "primaria-suave"],
