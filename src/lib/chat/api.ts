@@ -1,3 +1,4 @@
+import type { ResumoDosDados } from "@/lib/conta/tipos";
 import type { PaginaExtrato } from "@/lib/extrato/extrato";
 import type { EntradaBoasVindas } from "@/lib/habilidades/boas-vindas";
 import type { IdHabilidade } from "@/lib/habilidades/catalogo";
@@ -151,3 +152,14 @@ export const marcarAbaAberta = (id: IdHabilidade) =>
 /** Interruptor "Sugestões da MEIva" e esconder/mostrar o cartão de marcos. */
 export const salvarPreferencias = (preferencias: { sugestoes?: boolean; marcosEscondidos?: boolean }) =>
   chamarApi<Visao>("/api/preferencias", json("POST", preferencias));
+
+/** GET /api/conta: quanto a conta tem guardado (tela de confirmação de apagar). */
+export const buscarResumoDosDados = () => chamarApi<ResumoDosDados>("/api/conta");
+
+/** "Começar do zero" ou "Apagar minha conta". Sem id: o servidor usa a sessão. */
+export const apagarDados = (acao: "zerar" | "apagar") =>
+  chamarApi<{ ok: true }>(`/api/conta/${acao}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ confirmo: true }),
+  });
