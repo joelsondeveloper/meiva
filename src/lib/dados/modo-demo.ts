@@ -18,6 +18,7 @@ export const CENARIOS_DEMO = {
   varias: "hoje: Pix, dinheiro, cartão e uma venda sem forma informada",
   "so-pix": "hoje: só vendas no Pix",
   "sem-entradas": "hoje: só um gasto, nenhuma entrada",
+  novo: "conta nova: nada anotado, boas-vindas do primeiro acesso e nenhuma função extra ligada",
 } as const;
 
 export type CenarioDemo = keyof typeof CENARIOS_DEMO;

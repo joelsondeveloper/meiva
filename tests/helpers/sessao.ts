@@ -1,6 +1,8 @@
 import { BancoMemoria, RepositorioMemoria } from "@/lib/agente/repositorio-memoria";
 import type { Contexto } from "@/lib/auth/contexto";
 import { criarCotasMemoria, type Limites } from "@/lib/cotas";
+import { BancoHabilidadesMemoria, RepositorioHabilidadesMemoria } from "@/lib/habilidades/repositorio-memoria";
+import { criarServicoHabilidades } from "@/lib/habilidades/servico";
 
 /**
  * Sessão falsa para os testes das rotas: troca o contextoDaRequisicao (que
@@ -22,6 +24,9 @@ export const sessaoFalsa = {
   userId: USUARIO_A as string | null,
   banco: new BancoMemoria(),
   cotas: criarCotasMemoria({ mensagens: 200, audios: 30 }),
+  habilidades: new BancoHabilidadesMemoria(),
+  /** Relógio das habilidades (testes de 30/60 dias e virada do dia). */
+  agora: () => new Date(),
 };
 
 /** Começa do zero: banco vazio, A logado, cotas zeradas (com estes limites). */
@@ -29,7 +34,12 @@ export function reiniciarSessao(limites: Limites = { mensagens: 200, audios: 30 
   sessaoFalsa.userId = USUARIO_A;
   sessaoFalsa.banco = new BancoMemoria();
   sessaoFalsa.cotas = criarCotasMemoria(limites, agora);
+  sessaoFalsa.habilidades = new BancoHabilidadesMemoria();
+  sessaoFalsa.agora = () => new Date();
 }
+
+/** Habilidades de uma conta no banco compartilhado. */
+export const habilidadesDe = (userId: string) => new RepositorioHabilidadesMemoria(userId, sessaoFalsa.habilidades);
 
 /** Repositório de uma conta no banco compartilhado. */
 export const repoDe = (userId: string) => new RepositorioMemoria([], { banco: sessaoFalsa.banco, userId });
@@ -37,5 +47,10 @@ export const repoDe = (userId: string) => new RepositorioMemoria([], { banco: se
 export function contextoFalso(): Contexto | null {
   const { userId } = sessaoFalsa;
   if (!userId) return null;
-  return { userId, repo: repoDe(userId), cotas: sessaoFalsa.cotas.paraUsuario(userId) };
+  return {
+    userId,
+    repo: repoDe(userId),
+    cotas: sessaoFalsa.cotas.paraUsuario(userId),
+    habilidades: criarServicoHabilidades(habilidadesDe(userId), { agora: () => sessaoFalsa.agora() }),
+  };
 }

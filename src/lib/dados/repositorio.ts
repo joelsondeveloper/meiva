@@ -1,4 +1,5 @@
 import { RepositorioMemoria } from "@/lib/agente/repositorio-memoria";
+import { RepositorioHabilidadesMemoria } from "@/lib/habilidades/repositorio-memoria";
 import { hojeBR } from "@/lib/datas";
 import type { Lancamento } from "@/lib/interpreter/schema";
 import { type CenarioDemo, USUARIO_DEMO } from "./modo-demo";
@@ -6,7 +7,15 @@ import { somarDias } from "./periodo";
 
 export { cenarioDemoAtivo } from "./modo-demo";
 
-let demo: RepositorioMemoria | undefined;
+/**
+ * Guardado em globalThis, e não numa variável do módulo: no `next dev` as
+ * rotas da API e as páginas podem carregar cópias separadas deste arquivo, e
+ * cada uma teria seus próprios dados de demonstração.
+ */
+const global = globalThis as typeof globalThis & {
+  __meivaDemo?: RepositorioMemoria;
+  __meivaHabilidadesDemo?: RepositorioHabilidadesMemoria;
+};
 
 /**
  * Repositório em memória com a semana fictícia do modo demonstração
@@ -14,8 +23,41 @@ let demo: RepositorioMemoria | undefined;
  * processo: anular e corrigir nos screenshots continuam valendo até reiniciar.
  */
 export function repositorioDemo(cenario: CenarioDemo): RepositorioMemoria {
-  demo ??= new RepositorioMemoria(dadosDemo(hojeBR(), cenario), { userId: USUARIO_DEMO });
-  return demo;
+  global.__meivaDemo ??= new RepositorioMemoria(dadosDemo(hojeBR(), cenario), { userId: USUARIO_DEMO });
+  return global.__meivaDemo;
+}
+
+/**
+ * Habilidades do modo demonstração. Cenário "novo": conta que acabou de
+ * entrar (boas-vindas e nada ligado). Os outros: quem já usa, com os Fiados
+ * ligados e um marco feito (para o cartão de marcos aparecer).
+ */
+export function habilidadesDemo(cenario: CenarioDemo): RepositorioHabilidadesMemoria {
+  if (global.__meivaHabilidadesDemo) return global.__meivaHabilidadesDemo;
+  const habilidades = new RepositorioHabilidadesMemoria(USUARIO_DEMO);
+  global.__meivaHabilidadesDemo = habilidades;
+  if (cenario !== "novo") {
+    const antes = "2026-11-20T12:00:00.000Z";
+    void habilidades.salvarPerfil({
+      nome: "Cida",
+      segmento: "Doces",
+      boas_vindas_concluida_em: antes,
+      boas_vindas_passo: 5,
+      marcos: { primeira_venda: antes },
+    });
+    void habilidades.salvar({
+      habilidade: "fiado",
+      ligada: true,
+      ligada_em: antes,
+      origem: "migracao",
+      recusas: 0,
+      ultima_recusa_em: null,
+      bloqueada_ate: null,
+      ultima_sugestao_em: null,
+      aba_aberta_em: antes,
+    });
+  }
+  return habilidades;
 }
 
 /** Uma semana de uma doceria pequena, terminando em `hoje` (8 anotações hoje no cenário "1"). Nomes fictícios. */
@@ -79,8 +121,9 @@ export function dadosDemo(
     l(0, "venda", 40, "bolo de cenoura", "fiado", "Marta", "14:30"),
   ];
   if (cenario === "1") return semana;
+  if (cenario === "novo") return [];
 
-  const hojeDoCenario: Record<Exclude<CenarioDemo, "1">, (Lancamento & { created_at: string })[]> = {
+  const hojeDoCenario: Record<Exclude<CenarioDemo, "1" | "novo">, (Lancamento & { created_at: string })[]> = {
     varias: [
       l(0, "venda", 50, "pudim", "pix"),
       l(0, "venda", 120, "bolo de chocolate", "pix"),

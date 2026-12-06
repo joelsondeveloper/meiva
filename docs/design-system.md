@@ -78,8 +78,9 @@ Pisos que continuam valendo: corpo e campos ≥ 16px, entrelinha do corpo ≥ 1.
 
 ## Layout
 
-- **Celular:** uma coluna, barra de abas fixa embaixo (Conversa, Resumo, Fiados), com ícone e rótulo sempre visíveis. A aba atual muda de **cor e forma** (pílula preenchida + negrito). Com o teclado aberto, a barra sai.
-- **Computador (≥ 1024px):** barra lateral à esquerda com a marca no topo e as mesmas 3 opções. O conteúdo vai até 1200px, alinhado à esquerda. Na Conversa, o painel "Caixa de hoje" fica ao lado.
+- **Abas:** Conversa, Resumo, as funções que a pessoa ligou (Fiados, ...) e **Mais**, sempre nessa ordem fixa (`ORDEM_DAS_ABAS` em `src/lib/habilidades/catalogo.ts`). Uma aba ligada entra sempre no mesmo lugar e nunca troca de posição; "Mais" é sempre a última. Uma aba que acabou de aparecer ganha o selo **Novo** (petróleo cheio, nunca âmbar; 16px, negrito, `rounded-selo`) até a pessoa abrir uma vez; o leitor de tela ouve "(novo)".
+- **Celular:** uma coluna, barra de abas fixa embaixo, com ícone e rótulo sempre visíveis. A aba atual muda de **cor e forma** (pílula preenchida + negrito). Com o teclado aberto, a barra sai.
+- **Computador (≥ 1024px):** barra lateral à esquerda com a marca no topo, as mesmas abas e "Mais" separado no pé. O conteúdo vai até 1200px, alinhado à esquerda. Na Conversa, o painel "Caixa de hoje" fica ao lado.
 - **Cada página:** título grande, uma frase dizendo para que serve e no máximo um botão principal.
 - **Ousadia num lugar só por tela:** na Conversa, o comprovante; no Resumo, o bloco petróleo cheio com "Dinheiro no caixa"; nos Fiados, o bloco com a faixa azul da conta em aberto. O resto fica quieto.
 - **Hierarquia sem cartões iguais:** um bloco de destaque por tela; listas são linhas com divisória direto no fundo.
@@ -123,13 +124,26 @@ Pisos que continuam valendo: corpo e campos ≥ 16px, entrelinha do corpo ≥ 1.
 - **Corrigir:** formulário com valor (com "R$" na frente, teclado numérico, aceita "49,90", "49.90" e "1.234,56"), "O que foi" e a forma de pagamento em botões (nada de menu suspenso), já preenchidos. Para venda fiado e pagamento de fiado, aparece a pessoa. Salvar anula o antigo e cria o novo (o antigo continua na lista, riscado); o aviso "Lançamento corrigido." tem **Desfazer**.
 - **Palavra "lançamento":** a regra de Textos evita "lançamento" na tela, mas os avisos "Lançamento anulado/corrigido/restaurado" usam a palavra por pedido do dono do produto (29/11/2026). No resto (títulos, erros) a tela diz "anotação".
 
+## Funções extras, boas-vindas e menu Mais
+
+Algumas telas são **funções extras** (no código, "habilidades"; na tela, nunca "módulo", "skill", "feature" nem "habilidade"): começam escondidas e a pessoa liga quando precisa. A primeira é **Fiados**. O núcleo (Conversa, saldo, extrato de hoje, Resumo) nunca desliga. Desligar só esconde a tela: os dados ficam e as regras de dinheiro não mudam.
+
+- **Boas-vindas (primeiro acesso, na Conversa):** mensagens fixas do app, no mesmo visual da conversa (MEIva sem bolha, a pessoa com bolha), um passo por vez: apresentação [Entendi] → "Como você se chama?" (campo de baixo) → "O que você vende?" [Roupas] [Comida] [Outra coisa] ou o campo → "Você costuma vender fiado?" [Sim] [Às vezes] [Não] → convite para testar com um exemplo tocável. Sim/Às vezes ligam os Fiados e a frase diz onde a aba apareceu ("aqui embaixo" no celular, "na barra da esquerda" no computador). **Pular** no topo, sempre. Retoma do passo onde parou (o passo fica no banco) e nunca repete o que já foi respondido. Termina na primeira anotação ou no Pular.
+- **Cartão de sugestão (no chat):** quando a conversa mostra uma necessidade, a MEIva pergunta numa frase e embaixo vem um cartão com o nome da função, o que ela faz e [Sim, quero] (petróleo cheio) [Agora não] (contorno). Nunca liga sozinha. Depois da resposta, os botões dão lugar a "Você ligou Fiados." ou "Você respondeu: agora não.". No máximo um cartão por resposta.
+- **Cartão de funções ("o que mais você faz?"):** todas as funções prontas, cada uma com Ligada/Desligada (ícone + texto, nunca só cor) e o botão Ligar ou Desligar. Não é sugestão: aparece mesmo com as sugestões desligadas.
+- **Desligar pede confirmação ali mesmo:** "Vou esconder os Fiados. Os registros ficam guardados." [Sim, esconder] [Cancelar]. O foco vai para a frase e volta ao botão depois.
+- **Rota de função desligada** (ex.: `/fiados`): não quebra. Bloco com "Os Fiados estão desligados", o que a função faz, "Nada foi apagado" e o botão principal da tela, âmbar: **Ligar**.
+- **Marcos (Primeiros passos):** cartão discreto no topo da Conversa, só depois das boas-vindas: três passos que se marcam sozinhos (anotar uma venda, anotar um gasto, perguntar sobre o caixa), com "1 de 3", ícone de feito/falta (nunca só cor) e "Esconder". Completo: uma frase simples e "Fechar". Sem confete, pontos ou medalhas. Quem já usava o app antes começa com o cartão escondido.
+- **Mais ferramentas (`/ferramentas`):** Funções (lista com Ligar/Desligar), **Sugestões da MEIva** (interruptor `role="switch"` com o estado escrito ao lado: "Ligadas"/"Desligadas"), Seus primeiros passos ("Ver meus marcos" mostra o cartão de novo e leva à Conversa) e Sair.
+- Screenshots em `docs/screenshots/habilidades/` (320, 390 e 1280px, claro e escuro).
+
 ## Entrar e sair
 
 - **Tela `/entrar`:** uma coluna estreita no meio (até 448px), a marca em cima (32px de altura), a frase da marca e um bloco de superfície com o formulário. Sem barra de abas.
 - **No beta (só Google):** título "Entrar", uma frase, e "Continuar com Google" como **botão principal da tela** (âmbar, 56px), com um "G" em traço na cor do texto (sem as cores da marca Google). Embaixo, "A MEIva está em teste fechado: só entra quem recebeu convite."
 - **Com o código por e-mail ligado (`MEIVA_LOGIN_EMAIL`):** primeiro passo com "Seu e-mail" (`type=email`, `inputmode=email`, `autocomplete=email`) e "Receber código" em âmbar; "ou" entre dois traços; "Continuar com Google" com contorno, neutro. Segundo passo: "Digite o código", o e-mail em negrito, um campo só para os 6 números (`inputmode=numeric`, `autocomplete="one-time-code"`, aceita colar com espaço ou texto junto, entra sozinho ao completar 6), "Entrar" em âmbar, "Pedir outro código" com espera de 60 s visível ("Pedir outro código em 0:42") e "Trocar o e-mail".
 - **Mensagens:** "Enviamos um código de 6 dígitos para seu e-mail." · "Código errado ou vencido. Peça um novo." · "Este e-mail ainda não foi liberado para o teste." (igual para qualquer e-mail fora da lista) · "Muitas tentativas seguidas. Espere um minuto e tente de novo." Erros em caixa com borda de erro e `role="alert"`; ao trocar de passo, o foco vai para o campo do código ou para o título.
-- **Sair:** no pé da barra lateral (computador) e no topo do Resumo e dos Fiados, ao lado da marca (celular), com ícone de porta e a palavra "Sair", 48px. Na Conversa do celular não cabe sem apertar o saldo em 320px. Sair limpa a conversa da aba e a chave Pix do aparelho.
+- **Sair:** no fim da tela **Mais ferramentas** (`/ferramentas`), com ícone de porta e a palavra "Sair", 48px. Saiu do topo do Resumo e dos Fiados e do pé da barra lateral: um lugar só, igual no celular e no computador. Sair limpa a conversa da aba e a chave Pix do aparelho.
 - Screenshots em `docs/screenshots/login/`.
 
 ## Movimento

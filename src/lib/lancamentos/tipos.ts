@@ -1,4 +1,7 @@
 import type { FormaPagamento, Lancamento } from "@/lib/interpreter/schema";
+import type { Cartao } from "@/lib/habilidades/cartao";
+import type { IdHabilidade } from "@/lib/habilidades/catalogo";
+import type { Marcos } from "@/lib/habilidades/tipos";
 import type { ResumoCaixa } from "./saldo";
 
 /** Lançamento como está gravado no banco. */
@@ -70,6 +73,14 @@ export type RespostaInterpret = {
   resposta: string;
   resumo: ResumoCaixa;
   lancamentosCriados: LancamentoSalvo[];
+  /** Sugestão de função ou lista de funções, embaixo da resposta. */
+  cartao?: Cartao | null;
+  /** Uma função ligou ou desligou: a tela atualiza as abas. */
+  habilidadesMudaram?: boolean;
+  /** Sugestões respondidas em texto/voz nesta mensagem. */
+  respondidas?: { habilidade: IdHabilidade; aceitou: boolean }[];
+  /** Marcos de uso depois desta mensagem (null = não deu para ler). */
+  marcos?: Marcos | null;
 };
 
 export type RespostaDesfazer = {
