@@ -40,6 +40,8 @@ export type Habilidade = {
   ondeAparece: string;
   /** Aba própria, se tiver. */
   aba: Aba | null;
+  /** Tela da função sem aba própria (abre por um link em outra tela). */
+  rota?: string;
   /** false = ainda não existe a tela: não aparece para ninguém. */
   pronta: boolean;
 };
@@ -65,9 +67,12 @@ export const HABILIDADES: readonly Habilidade[] = [
     frase: "Mostra tudo o que entrou e saiu, dia por dia, com busca e filtros.",
     quandoAjuda:
       "A pessoa quer ver a lista de movimentações de dias passados, procurar uma venda antiga ou conferir o mês inteiro.",
-    ondeAparece: "na aba Extrato",
-    aba: { href: "/extrato", rotulo: "Extrato" },
-    pronta: false,
+    ondeAparece: "no Resumo, em “Ver todas as movimentações”",
+    // Sem aba própria: com 5 abas, "Conversa" não cabe em 320px. Abre pelo
+    // Resumo (que fica marcado na barra) e pelos links do agente.
+    aba: null,
+    rota: "/extrato",
+    pronta: true,
   },
 ];
 
@@ -75,7 +80,7 @@ export const HABILIDADES: readonly Habilidade[] = [
  * Ordem FIXA das abas: uma aba ligada sempre entra no mesmo lugar e nunca
  * troca de posição. "Mais" é sempre a última.
  */
-export const ORDEM_DAS_ABAS: readonly string[] = ["/", "/resumo", "/fiados", "/extrato", "/ferramentas"];
+export const ORDEM_DAS_ABAS: readonly string[] = ["/", "/resumo", "/fiados", "/ferramentas"];
 
 const PORTA = new Map(HABILIDADES.map((h) => [h.id, h]));
 
@@ -98,5 +103,6 @@ export function ehHabilidadePronta(v: unknown): v is IdHabilidade {
 
 /** Habilidade dona de uma rota (ex.: "/fiados" → fiado), ou null para rotas do núcleo. */
 export function habilidadeDaRota(pathname: string): Habilidade | null {
-  return HABILIDADES.find((h) => h.aba && (pathname === h.aba.href || pathname.startsWith(`${h.aba.href}/`))) ?? null;
+  const dela = (href: string | undefined) => Boolean(href) && (pathname === href || pathname.startsWith(`${href}/`));
+  return HABILIDADES.find((h) => dela(h.aba?.href) || dela(h.rota)) ?? null;
 }

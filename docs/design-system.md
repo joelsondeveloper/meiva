@@ -124,6 +124,20 @@ Pisos que continuam valendo: corpo e campos ≥ 16px, entrelinha do corpo ≥ 1.
 - **Corrigir:** formulário com valor (com "R$" na frente, teclado numérico, aceita "49,90", "49.90" e "1.234,56"), "O que foi" e a forma de pagamento em botões (nada de menu suspenso), já preenchidos. Para venda fiado e pagamento de fiado, aparece a pessoa. Salvar anula o antigo e cria o novo (o antigo continua na lista, riscado); o aviso "Lançamento corrigido." tem **Desfazer**.
 - **Palavra "lançamento":** a regra de Textos evita "lançamento" na tela, mas os avisos "Lançamento anulado/corrigido/restaurado" usam a palavra por pedido do dono do produto (29/11/2026). No resto (títulos, erros) a tela diz "anotação".
 
+## Extrato completo (`/extrato`, função extra)
+
+Segue o extrato de banco: saldo grande no topo, lista por dia, + e − na frente do valor, filtros em cima da lista.
+
+- **Sem aba própria:** cinco abas não cabem em 320px. Entra-se pelo Resumo ("Ver todas as movimentações"), por um botão que a MEIva manda no chat ("Ver no extrato") ou pelo endereço. Em `/extrato` a aba Resumo fica marcada. Desligado, o Resumo mostra um convite discreto ("Quer ver tudo, dia por dia, com busca e filtros?" e o link "Ligar o Extrato completo").
+- **Topo:** "Dinheiro no caixa agora" (saldo acumulado, o mesmo do Resumo).
+- **Filtros em botões grandes** (48px, `aria-pressed`, ✓ quando escolhido, nunca só cor), sem menu suspenso: Período (Hoje, 7 dias, Este mês, Mês passado, Escolher datas), Tipo (Tudo, Entrou, Saiu) e Forma (Pix, Dinheiro, Cartão, Fiado, Sem forma; pode marcar mais de uma). O padrão é "Este mês". O estado fica na URL (voltar do navegador, link da MEIva e "abrir de novo" dão na mesma tela). "Limpar filtros" aparece quando há algum filtro.
+- **Celular:** a busca fica sempre à vista; Período, Tipo e Forma ficam atrás do botão **Filtros** (`aria-expanded`, "(2 marcados)"), com uma linha que diz o que está valendo ("Este mês · Tudo · Todas as formas"). Assim a lista aparece logo, como nos apps de banco. No computador os filtros ficam abertos numa coluna à esquerda.
+- **Totais do período:** quantas anotações, Entrou, Saiu, Saldo do período e, à parte, "Vendido fiado … a receber" (fora do saldo).
+- **Lista:** cabeçalho por dia com a data por extenso ("Quinta-feira, 3 de dezembro de 2026") e o saldo do dia; as linhas e a folha de ações são as mesmas do extrato de hoje (Corrigir, Anular, Restaurar, Desfazer). Do mais novo para o mais antigo. "Carregar mais" traz os dias seguintes (dias inteiros, nunca corta um dia ao meio). Fim: "Isso é tudo neste período."
+- **Vazio:** com filtro, "Nada encontrado com esses filtros" e Limpar filtros; sem filtro, "Nada anotado neste período" e "Ir para a Conversa".
+- **Levar para fora:** "Baixar planilha (CSV)" (separador `;`, BOM para o Excel ler os acentos, valores com vírgula, anuladas com a Situação) e "Imprimir ou salvar PDF" (`/extrato/imprimir`: página limpa, sem abas nem botões, com os mesmos filtros; o botão âmbar chama a impressão do navegador).
+- Screenshots em `docs/screenshots/extrato/`.
+
 ## Funções extras, boas-vindas e menu Mais
 
 Algumas telas são **funções extras** (no código, "habilidades"; na tela, nunca "módulo", "skill", "feature" nem "habilidade"): começam escondidas e a pessoa liga quando precisa. A primeira é **Fiados**. O núcleo (Conversa, saldo, extrato de hoje, Resumo) nunca desliga. Desligar só esconde a tela: os dados ficam e as regras de dinheiro não mudam.

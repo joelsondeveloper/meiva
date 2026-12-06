@@ -277,3 +277,41 @@ export const IconeCirculo = (p: P) => (
     <circle cx="12" cy="12" r="8" />
   </Icone>
 );
+
+/** Lupa: procurar no extrato. */
+export const IconeBuscar = (p: P) => (
+  <Icone {...p}>
+    <circle cx="11" cy="11" r="7" />
+    <path d="m20 20-4-4" />
+  </Icone>
+);
+
+/** Seta para baixo numa bandeja: baixar arquivo. */
+export const IconeBaixar = (p: P) => (
+  <Icone {...p}>
+    <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
+  </Icone>
+);
+
+/** Impressora: imprimir ou salvar em PDF. */
+export const IconeImprimir = (p: P) => (
+  <Icone {...p}>
+    <path d="M7 9V4h10v5M7 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2" />
+    <path d="M7 14h10v6H7z" />
+  </Icone>
+);
+
+/** Folha com linhas: o extrato. */
+export const IconeExtrato = (p: P) => (
+  <Icone {...p}>
+    <path d="M6 3h12v18l-3-2-3 2-3-2-3 2z" />
+    <path d="M9 8h6M9 12h6M9 16h3" />
+  </Icone>
+);
+
+/** Funil: filtros. */
+export const IconeFiltro = (p: P) => (
+  <Icone {...p}>
+    <path d="M4 5h16l-6 7v6l-4 2v-8z" />
+  </Icone>
+);

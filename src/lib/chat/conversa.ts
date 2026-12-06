@@ -1,4 +1,4 @@
-import type { Cartao } from "@/lib/habilidades/cartao";
+import { ehLinkDoExtrato, type Cartao } from "@/lib/habilidades/cartao";
 import type { LancamentoSalvo, MensagemChat } from "@/lib/lancamentos/tipos";
 
 /** Uma mensagem do chat (do usuário ou da MEIva). */
@@ -79,6 +79,7 @@ function ehCartao(v: unknown): v is Cartao {
   if (v.tipo === "sugestao") {
     return ehTexto(v.habilidade) && ehTexto(v.nome) && ehTexto(v.frase) && (v.resposta === null || v.resposta === "aceitou" || v.resposta === "recusou");
   }
+  if (v.tipo === "link") return ehLinkDoExtrato(v.href) && ehTexto(v.rotulo);
   return (
     v.tipo === "habilidades" &&
     Array.isArray(v.itens) &&

@@ -383,3 +383,26 @@
     }
   }
 }
+
+/*
+ * Impressão (Extrato → "Imprimir ou salvar PDF"): papel branco, texto preto,
+ * sem navegação, filtros nem botões. Os valores mantêm sinal e rótulo, então
+ * nada depende da cor.
+ */
+@media print {
+  :root {
+    --altura-abas: 0px;
+  }
+  html,
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+  nav,
+  [data-sem-impressao] {
+    display: none !important;
+  }
+  [data-impressao-linha] {
+    break-inside: avoid;
+  }
+}

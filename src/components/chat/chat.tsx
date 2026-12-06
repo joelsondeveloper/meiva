@@ -240,7 +240,7 @@ export function Chat() {
         autor: "meiva",
         tipo: "resposta",
         texto: aceitou
-          ? `Pronto, liguei ${h.nomeComArtigo}.${h.aba ? ` A aba ${h.aba.rotulo} já está na barra.` : ""}`
+          ? `Pronto, liguei ${h.nomeComArtigo}.${h.aba ? ` A aba ${h.aba.rotulo} já está na barra.` : ` Está ${h.ondeAparece}.`}`
           : "Tudo bem! Se precisar, é só me pedir.",
         lancamentos: [],
         desfeitos: [],

@@ -55,57 +55,9 @@ export function ExtratoHoje({ lancamentos, saldoDoDia, ocupado, onAbrir, onResta
         {quantos === 1 ? "1 anotação hoje." : `${quantos} anotações hoje.`} Toque numa linha para anular ou corrigir.
       </p>
       <ul className="divide-y divide-borda">
-        {linhas.map((l) => {
-          const anulado = Boolean(l.anulado_em);
-          const nome = nomeDoLancamento(l);
-          return (
-            <li
-              key={l.id}
-              // A linha toda abre as ações com um toque (atalho para o dedo e o mouse).
-              // Quem usa teclado ou leitor de tela tem o botão "⋯" (ou "Restaurar"), que faz o mesmo.
-              onClick={() => onAbrir(l)}
-              className="-mx-2 cursor-pointer px-2 transition-colors duration-150 hover:bg-superficie"
-            >
-              <LinhaLancamento
-                lancamento={l}
-                hora={horaDoLancamento(l)}
-                riscado={anulado}
-                rotuloRiscado={<SeloAnulado />}
-                // Embaixo do valor (e não numa coluna à direita): em 320px a descrição precisa da largura.
-                acao={
-                  anulado ? (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onRestaurar(l);
-                      }}
-                      disabled={ocupado !== null}
-                      aria-label={`Restaurar: ${nome}`}
-                      className="-mr-2 -mb-2 flex min-h-12 items-center gap-1 rounded-controle px-2 font-bold text-primaria transition-colors duration-150 hover:bg-primaria-suave disabled:cursor-wait"
-                    >
-                      <IconeDesfazer className="size-5" />
-                      {ocupado === l.id ? "Restaurando…" : "Restaurar"}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onAbrir(l);
-                      }}
-                      aria-haspopup="dialog"
-                      aria-label={`Ações: ${nome}`}
-                      className="-mr-3 -mb-2 flex size-12 items-center justify-center rounded-controle text-texto-suave transition-colors duration-150 hover:bg-primaria-suave hover:text-texto"
-                    >
-                      <IconeMaisAcoes />
-                    </button>
-                  )
-                }
-              />
-            </li>
-          );
-        })}
+        {linhas.map((l) => (
+          <LinhaComAcoes key={l.id} lancamento={l} ocupado={ocupado} onAbrir={onAbrir} onRestaurar={onRestaurar} />
+        ))}
       </ul>
       {saldoDoDia !== null && (
         <p className="flex flex-wrap items-baseline justify-between gap-x-3 border-t border-dashed border-borda-forte py-3">
@@ -114,6 +66,71 @@ export function ExtratoHoje({ lancamentos, saldoDoDia, ocupado, onAbrir, onResta
         </p>
       )}
     </section>
+  );
+}
+
+/**
+ * Uma linha do extrato (de hoje e completo): tocar na linha ou no "⋯" abre a
+ * folha de ações; anulada fica riscada com "Restaurar".
+ */
+export function LinhaComAcoes({
+  lancamento: l,
+  ocupado,
+  onAbrir,
+  onRestaurar,
+}: {
+  lancamento: LancamentoSalvo;
+  ocupado: string | null;
+  onAbrir: (l: LancamentoSalvo) => void;
+  onRestaurar: (l: LancamentoSalvo) => void;
+}) {
+  const anulado = Boolean(l.anulado_em);
+  const nome = nomeDoLancamento(l);
+  return (
+    <li
+      // A linha toda abre as ações com um toque (atalho para o dedo e o mouse).
+      // Quem usa teclado ou leitor de tela tem o botão "⋯" (ou "Restaurar"), que faz o mesmo.
+      onClick={() => onAbrir(l)}
+      className="-mx-2 cursor-pointer px-2 transition-colors duration-150 hover:bg-superficie"
+    >
+      <LinhaLancamento
+        lancamento={l}
+        hora={horaDoLancamento(l)}
+        riscado={anulado}
+        rotuloRiscado={<SeloAnulado />}
+        // Embaixo do valor (e não numa coluna à direita): em 320px a descrição precisa da largura.
+        acao={
+          anulado ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onRestaurar(l);
+              }}
+              disabled={ocupado !== null}
+              aria-label={`Restaurar: ${nome}`}
+              className="-mr-2 -mb-2 flex min-h-12 items-center gap-1 rounded-controle px-2 font-bold text-primaria transition-colors duration-150 hover:bg-primaria-suave disabled:cursor-wait"
+            >
+              <IconeDesfazer className="size-5" />
+              {ocupado === l.id ? "Restaurando…" : "Restaurar"}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onAbrir(l);
+              }}
+              aria-haspopup="dialog"
+              aria-label={`Ações: ${nome}`}
+              className="-mr-3 -mb-2 flex size-12 items-center justify-center rounded-controle text-texto-suave transition-colors duration-150 hover:bg-primaria-suave hover:text-texto"
+            >
+              <IconeMaisAcoes />
+            </button>
+          )
+        }
+      />
+    </li>
   );
 }
 

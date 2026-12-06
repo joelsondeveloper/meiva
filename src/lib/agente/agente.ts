@@ -182,7 +182,8 @@ async function loop(
       if (efeitos.corrigido && criados.has(efeitos.corrigido.id)) {
         criados.set(efeitos.corrigido.id, efeitos.corrigido);
       }
-      if (efeitos.cartao) cartao = efeitos.cartao;
+      // Um cartão por resposta. O link do extrato é o menos importante: não tira uma sugestão nem a lista de funções.
+      if (efeitos.cartao && (cartao === null || efeitos.cartao.tipo !== "link")) cartao = efeitos.cartao;
       if (efeitos.habilidadesMudaram) habilidadesMudaram = true;
       if (efeitos.respondida) respondidas.push(efeitos.respondida);
 

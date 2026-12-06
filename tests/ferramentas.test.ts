@@ -26,6 +26,7 @@ describe("definições", () => {
   test("todas as ferramentas têm JSON Schema de objeto", () => {
     expect(DEFINICOES_FERRAMENTAS.map((d) => d.function.name).sort()).toEqual([
       "buscar_devedores",
+      "consultar_movimentacoes",
       "consultar_resumo",
       "corrigir_lancamento",
       "desfazer_lancamento",
