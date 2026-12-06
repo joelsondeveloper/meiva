@@ -28,6 +28,8 @@ export const ROTEIRO = {
   segmento: (primeiro: string | null) => (primeiro ? `Prazer, ${primeiro}! O que você vende?` : "O que você vende?"),
   fiado: "Você costuma vender fiado, pra pessoa pagar depois?",
   fiadoLigado: "Pronto, liguei os Fiados para você.",
+  /** Serve para celular (barra embaixo) e computador (barra ao lado). */
+  fiadoLigadoAba: "A aba Fiados apareceu junto com as outras abas.",
   fiadoDesligado: "Tudo bem. Se um dia precisar, é só me pedir.",
   teste: "Vamos testar? Me conta uma venda de hoje, do jeito que você falaria.",
   exemploTeste: "vendi 2 blusas a 40 no pix",

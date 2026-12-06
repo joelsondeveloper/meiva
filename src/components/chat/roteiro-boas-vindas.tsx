@@ -151,8 +151,7 @@ export function RoteiroBoasVindas({
           <DaMeiva>
             {fiadoLigado ? (
               <p className="text-lg">
-                {ROTEIRO.fiadoLigado} <span className="lg:hidden">A aba Fiados apareceu aqui embaixo.</span>
-                <span className="hidden lg:inline">A aba Fiados apareceu na barra da esquerda.</span>
+                {ROTEIRO.fiadoLigado} {ROTEIRO.fiadoLigadoAba}
               </p>
             ) : (
               <p className="text-lg">{ROTEIRO.fiadoDesligado}</p>
