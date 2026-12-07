@@ -11,7 +11,7 @@ import {
 import { normalizarPessoa, pessoaCasa } from "@/lib/lancamentos/pessoa";
 import { calcularAReceber, calcularSaldo, type DevedorResumo } from "@/lib/lancamentos/saldo";
 import type { LancamentoSalvo, RepositorioLancamentos } from "@/lib/lancamentos/tipos";
-import type { Cartao } from "@/lib/habilidades/cartao";
+import { LINK_SEUS_DADOS, type Cartao } from "@/lib/habilidades/cartao";
 import { habilidade, habilidadesProntas, type IdHabilidade } from "@/lib/habilidades/catalogo";
 import type { ServicoHabilidades } from "@/lib/habilidades/servico";
 import { agruparPorDia, listarFiltrados, somarTotais } from "@/lib/extrato/extrato";
@@ -502,6 +502,25 @@ export async function mostrarHabilidades(_args: unknown, ctx: ContextoFerramenta
   };
 }
 
+// --- apagar os dados ---------------------------------------------------------
+
+/**
+ * O chat NUNCA apaga os dados nem a conta: só diz onde fica e mostra o botão.
+ * Quem apaga é a pessoa, na tela, com as duas confirmações.
+ */
+export async function ondeApagarDados(): Promise<ExecucaoFerramenta> {
+  return {
+    resultado: {
+      apagou: false,
+      onde: "Mais > Seus dados",
+      opcoes: ["Começar do zero (apaga o que foi anotado e mantém a conta)", "Apagar minha conta (apaga tudo, inclusive a conta)"],
+      instrucao:
+        "Diga que você não apaga pelo chat, que isso fica em Mais > Seus dados e que é só tocar no botão da tela. Não escreva o endereço.",
+    },
+    efeitos: { cartao: { tipo: "link", href: LINK_SEUS_DADOS, rotulo: "Abrir Seus dados" } },
+  };
+}
+
 // --- catálogo ----------------------------------------------------------------
 
 type Ferramenta = {
@@ -588,6 +607,12 @@ export const FERRAMENTAS = {
       "Mostra no chat um cartão com TODAS as funções extras e o botão Ligar/Desligar. Use quando a pessoa quer conhecer ou configurar o app (\"o que mais você faz?\"). Não é sugestão: vale mesmo com sugestões desligadas.",
     args: SemArgs,
     executar: mostrarHabilidades,
+  },
+  onde_apagar_dados: {
+    descricao:
+      "A pessoa quer apagar TUDO, recomeçar do zero, excluir os dados ou a conta. Não apaga nada: mostra o botão para Mais > Seus dados.",
+    args: SemArgs,
+    executar: ondeApagarDados,
   },
 } satisfies Record<string, Ferramenta>;
 

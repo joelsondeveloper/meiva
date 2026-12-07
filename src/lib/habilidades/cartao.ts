@@ -6,7 +6,7 @@ import type { IdHabilidade } from "./catalogo";
  *   * habilidades: todas as funções prontas, com Ligar/Desligar (pedido de
  *     "o que mais você faz?"; não conta como sugestão).
  *   * link: botão para uma tela do app com tudo já filtrado (ex.: o Extrato
- *     com "só o que saiu no Pix"). Só endereços internos do extrato.
+ *     com "só o que saiu no Pix") ou para "Seus dados". Só endereços internos.
  */
 export type ItemCartao = { id: IdHabilidade; nome: string; frase: string; ligada: boolean };
 
@@ -22,7 +22,15 @@ export type Cartao =
   | { tipo: "habilidades"; itens: ItemCartao[] }
   | { tipo: "link"; href: string; rotulo: string };
 
-/** Só links internos do extrato (o cartão nunca leva para fora do app). */
+/** A seção "Seus dados" do menu Mais (começar do zero e apagar a conta). */
+export const LINK_SEUS_DADOS = "/ferramentas#seus-dados";
+
+/** Links que um cartão pode ter (o cartão nunca leva para fora do app). */
+export function ehLinkDoCartao(href: unknown): href is string {
+  return href === LINK_SEUS_DADOS || ehLinkDoExtrato(href);
+}
+
+/** Só links internos do extrato. */
 export function ehLinkDoExtrato(href: unknown): href is string {
   return typeof href === "string" && /^\/extrato(\/imprimir)?(\?[^\s#]*)?$/.test(href);
 }

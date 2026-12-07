@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { Marca } from "@/components/marca";
 import { loginPorEmailLigado } from "@/lib/auth/login-email";
+import { AvisoContaApagada } from "./aviso-conta-apagada";
 import { FormEntrar } from "./form-entrar";
 
 export const metadata: Metadata = {
@@ -22,6 +23,9 @@ export default function PaginaEntrar() {
           <Marca className="h-8" />
           <p className="text-texto-suave">O caixa do seu negócio numa conversa.</p>
         </div>
+        <Suspense fallback={null}>
+          <AvisoContaApagada />
+        </Suspense>
         <section className="mt-8 rounded-bloco border border-borda bg-superficie p-5 min-[360px]:p-6 sm:p-8">
           <Suspense fallback={null}>
             <Formulario />
