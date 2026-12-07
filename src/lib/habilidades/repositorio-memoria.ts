@@ -88,6 +88,15 @@ export class RepositorioHabilidadesMemoria implements RepositorioHabilidades {
     }
   }
 
+  /** Como o delete por user_id no banco: perfil, habilidades e sugestões desta conta. */
+  apagarTudoDaConta(): void {
+    this.banco.perfis.delete(this.userId);
+    for (const chave of this.banco.habilidades.keys()) {
+      if (chave.startsWith(`${this.userId}|`)) this.banco.habilidades.delete(chave);
+    }
+    this.banco.sugestoes = this.banco.sugestoes.filter((s) => s.user_id !== this.userId);
+  }
+
   /** Para os testes: o registro completo desta conta. */
   registro(): RegistroSugestao[] {
     return this.minhas().map(({ user_id: _u, ...s }) => {

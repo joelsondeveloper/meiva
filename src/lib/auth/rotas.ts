@@ -19,6 +19,8 @@ export const ROTAS_PUBLICAS: ReadonlySet<string> = new Set([
 ]);
 
 export const PAGINA_ENTRAR = "/entrar";
+/** Para onde o navegador vai depois de apagar a conta (mostra "Sua conta foi apagada."). */
+export const PAGINA_ENTRAR_CONTA_APAGADA = `${PAGINA_ENTRAR}?conta=apagada`;
 
 /** Rotas de API respondem 401 em JSON; páginas são redirecionadas para /entrar. */
 export function ehApi(pathname: string): boolean {

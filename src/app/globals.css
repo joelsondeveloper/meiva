@@ -63,6 +63,8 @@
   --cor-fiado-suave: #e8eef8;
   --cor-erro: #b0382a;
   --cor-erro-suave: #faeae6;
+  /* Texto do botão de perigo (só para apagar de vez). */
+  --cor-sobre-erro: #ffffff;
   /* Véu atrás da folha de ações (usado com opacidade: bg-veu/50). */
   --cor-veu: #0c1514;
 }
@@ -105,6 +107,7 @@
     --cor-fiado-suave: #18243a;
     --cor-erro: #f2907f;
     --cor-erro-suave: #341b17;
+    --cor-sobre-erro: #0c1514;
     --cor-veu: #000000;
   }
 }
@@ -140,6 +143,7 @@
   --color-fiado-suave: var(--cor-fiado-suave);
   --color-erro: var(--cor-erro);
   --color-erro-suave: var(--cor-erro-suave);
+  --color-sobre-erro: var(--cor-sobre-erro);
   --color-veu: var(--cor-veu);
 
   /*

@@ -94,6 +94,13 @@ export const rateLimitCorrigir = criarRateLimit({ limite: 30, janelaMs: 10 * 60 
  */
 export const rateLimitCodigo = criarRateLimit({ limite: 8, janelaMs: 10 * 60 * 1000 });
 
+/*
+ * "Começar do zero" e "Apagar minha conta": raros e sem volta, 3 por hora por
+ * pessoa.
+ */
+export const rateLimitZerar = criarRateLimit({ limite: 3, janelaMs: 60 * 60 * 1000 });
+export const rateLimitApagarConta = criarRateLimit({ limite: 3, janelaMs: 60 * 60 * 1000 });
+
 const json429 = (mensagem: string, tenteEmSegundos: number) =>
   Response.json(
     { error: mensagem },

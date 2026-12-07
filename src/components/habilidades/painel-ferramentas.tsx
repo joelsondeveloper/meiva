@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { BotaoSair } from "@/components/auth/botao-sair";
+import { SeusDados } from "@/components/conta/seus-dados";
 import { IconeMarco } from "@/components/icones";
 import { salvarPreferencias, textoDoErro } from "@/lib/chat/api";
 import { marcosFeitos } from "@/lib/habilidades/marcos";
@@ -12,7 +13,8 @@ import { BOTAO_CONTORNO, BotaoLigarDesligar, EstadoLigada } from "./botao-ligar"
 
 /**
  * Conteúdo do menu "Mais": as funções prontas com Ligar/Desligar, o
- * interruptor "Sugestões da MEIva", "Ver meus marcos" e "Sair".
+ * interruptor "Sugestões da MEIva", "Ver meus marcos", "Sair" e, no fim,
+ * "Seus dados" (começar do zero e apagar a conta).
  */
 export function PainelFerramentas({ inicial }: { inicial: Visao }) {
   const router = useRouter();
@@ -145,6 +147,8 @@ export function PainelFerramentas({ inicial }: { inicial: Visao }) {
         </h2>
         <BotaoSair className="-ml-3 text-lg" />
       </section>
+
+      <SeusDados />
     </div>
   );
 }

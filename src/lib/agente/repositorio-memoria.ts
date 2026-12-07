@@ -80,6 +80,11 @@ export class RepositorioMemoria implements RepositorioLancamentos {
     return copia(salvo);
   }
 
+  /** Como o delete por user_id no banco: some tudo desta conta, só dela. */
+  apagarTudoDaConta(): void {
+    this.banco.linhas = this.banco.linhas.filter((l) => l.user_id !== this.userId);
+  }
+
   private ativos(): Linha[] {
     return this.minhas().filter((l) => !l.anulado_em);
   }

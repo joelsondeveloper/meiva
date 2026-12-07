@@ -46,7 +46,7 @@ Preencha o `.env.local` (ele está no `.gitignore` e **nunca** deve ser commitad
 | `OPENROUTER_MODEL_TRANSCRICAO` | opcional; padrão `openai/whisper-large-v3-turbo` | servidor (áudio → texto) |
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase → Project Settings → API | servidor, proxy e navegador |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase → Project Settings → API | login e todos os dados da pessoa (com o RLS valendo) |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Project Settings → API | **só servidor** (ignora o RLS): só convidados e cota diária |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Project Settings → API | **só servidor** (ignora o RLS): convidados, cota diária e zerar/apagar a própria conta |
 | `MEIVA_LIMITE_MENSAGENS_DIA` / `MEIVA_LIMITE_AUDIOS_DIA` | opcional; padrão 200 / 30 | cota diária por pessoa |
 | `MEIVA_LOGIN_EMAIL` | opcional; padrão desligado | `1` liga a entrada por código no e-mail (precisa de SMTP) |
 
@@ -110,11 +110,18 @@ proxy.ts (sessão) ─▶ rate limit ─▶ agente (LLM via OpenRouter, function
   saldo acumulado e o a receber. O "dia" é o de Brasília.
 - **Desfazer é soft delete**: a linha fica no banco com `anulado_em`
   preenchido e deixa de contar em tudo. Nada é apagado de verdade.
+- **Seus dados** (menu Mais): "Começar do zero" (`POST /api/conta/zerar`,
+  função `zerar_dados_da_conta` da migration `0006`, que preserva o
+  `uso_diario` para não renovar a cota do dia) e "Apagar minha conta"
+  (`POST /api/conta/apagar`) são os únicos caminhos que apagam de verdade. As
+  duas rotas agem só sobre a conta da sessão. `GET /api/conta` conta o que
+  será apagado e `GET /api/conta/csv` baixa tudo. Texto para a pessoa:
+  [docs/privacidade.md](docs/privacidade.md).
 - **Supabase** (`src/lib/supabase/`, `supabase/migrations/`): Postgres com
   RLS. Os lançamentos são lidos e gravados com o login da pessoa (cliente
   `@supabase/ssr` com os cookies da sessão), então o banco só devolve as
   linhas dela (`user_id = auth.uid()`). A service role fica só para a lista de
-  convidados e a cota diária.
+  convidados, a cota diária e para zerar ou apagar a própria conta.
 - **Acesso** (`src/proxy.ts`, `src/lib/auth/`): login por conta (Google; código
   por e-mail atrás de `MEIVA_LOGIN_EMAIL`), beta só para convidados. Rotas
   públicas por lista exata; o resto exige sessão (API: 401; página: `/entrar`).
