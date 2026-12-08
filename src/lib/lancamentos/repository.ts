@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Lancamento } from "@/lib/interpreter/schema";
+import { lerEmLotes } from "./lotes";
+import { somasSupabase } from "./somas";
 import type {
   CamposCorrecao,
   FiltroLancamentos,
@@ -105,27 +107,23 @@ export function criarRepositorioSupabase(supabase: SupabaseClient, userId: strin
     },
 
     async listar(filtro: FiltroLancamentos = {}) {
-      let q = db().select(COLUNAS_LANCAMENTO).eq("user_id", userId);
-      if (!filtro.incluirAnulados) q = q.is("anulado_em", null);
-      if (filtro.de) q = q.gte("data", filtro.de);
-      if (filtro.ate) q = q.lte("data", filtro.ate);
-      const { data, error } = await q
-        .order("data", { ascending: true })
-        .order("created_at", { ascending: true });
-      if (error) falha("listar lançamentos", error);
-      return (data ?? []) as LancamentoSalvo[];
+      return lerEmLotes(async (inicio, fim) => {
+        let q = db().select(COLUNAS_LANCAMENTO).eq("user_id", userId);
+        if (!filtro.incluirAnulados) q = q.is("anulado_em", null);
+        if (filtro.de) q = q.gte("data", filtro.de);
+        if (filtro.ate) q = q.lte("data", filtro.ate);
+        const { data, error } = await q
+          .order("data", { ascending: true })
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true })
+          .range(inicio, fim);
+        if (error) falha("listar lançamentos", error);
+        return (data ?? []) as LancamentoSalvo[];
+      });
     },
 
-    async listarFiados() {
-      const { data, error } = await db()
-        .select(COLUNAS_LANCAMENTO)
-        .eq("user_id", userId)
-        .is("anulado_em", null)
-        .or("forma_pagamento.eq.fiado,natureza.eq.recebimento_fiado")
-        .order("created_at", { ascending: true });
-      if (error) falha("listar fiados", error);
-      return (data ?? []) as LancamentoSalvo[];
-    },
+    // Somas, páginas do extrato e fiados: funções do banco (migração 0007).
+    ...somasSupabase(supabase, COLUNAS_LANCAMENTO, falha),
 
     async ultimos(n: number) {
       const { data, error } = await db()

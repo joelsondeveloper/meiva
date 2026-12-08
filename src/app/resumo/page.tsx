@@ -10,9 +10,8 @@ import { inicioDoPeriodo, legendaDoPeriodo, lerPeriodo, PERIODOS, type Periodo }
 import { contextoDaPagina } from "@/lib/auth/pagina";
 import { ConviteExtrato } from "@/components/extrato/convite-extrato";
 import { hojeBR } from "@/lib/datas";
-import { agruparEntradasPorForma, type EntradasPorForma } from "@/lib/lancamentos/formas";
+import { montarEntradasPorForma, type EntradasPorForma } from "@/lib/lancamentos/formas";
 import { montarResumoCaixa } from "@/lib/lancamentos/resumo";
-import { calcularSaldo } from "@/lib/lancamentos/saldo";
 
 export const metadata: Metadata = {
   title: "Resumo",
@@ -44,9 +43,9 @@ async function ConteudoResumo({ searchParams }: Pick<PageProps<"/resumo">, "sear
   const repo = ctx.repo;
   const hoje = hojeBR();
 
-  const [caixa, doPeriodo, ultimos, extratoLigado] = await Promise.all([
+  const [caixa, somas, ultimos, extratoLigado] = await Promise.all([
     montarResumoCaixa(repo, hoje),
-    repo.listar({ de: inicioDoPeriodo(periodo, hoje), ate: hoje }),
+    repo.somarPeriodo(inicioDoPeriodo(periodo, hoje), hoje),
     repo.ultimos(6),
     ctx.habilidades.ligada("extrato_completo"),
   ]);
@@ -61,8 +60,8 @@ async function ConteudoResumo({ searchParams }: Pick<PageProps<"/resumo">, "sear
     );
   }
 
-  const periodoSaldo = calcularSaldo(doPeriodo);
-  const porForma = agruparEntradasPorForma(doPeriodo);
+  const periodoSaldo = somas.resumo;
+  const porForma = montarEntradasPorForma(somas.porForma, periodoSaldo.vendasFiado);
   const pessoas = caixa.aReceber.porPessoa.length;
 
   return (

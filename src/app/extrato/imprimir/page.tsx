@@ -13,13 +13,7 @@ import { TotaisDoPeriodo } from "@/components/extrato/lista-extrato";
 import { HabilidadeDesligada } from "@/components/habilidades/habilidade-desligada";
 import { contextoDaPagina } from "@/lib/auth/pagina";
 import { hojeBR } from "@/lib/datas";
-import {
-  agruparPorDia,
-  dataCompleta,
-  legendaDoIntervalo,
-  listarFiltrados,
-  somarTotais,
-} from "@/lib/extrato/extrato";
+import { dataCompleta, legendaDoIntervalo } from "@/lib/extrato/extrato";
 import {
   FORMAS_EXTRATO,
   lerFiltros,
@@ -75,11 +69,13 @@ async function ConteudoImprimir({
 
   const hoje = hojeBR();
   const filtros = lerFiltros(await searchParams, hoje);
-  const [caixa, filtrados] = await Promise.all([
+  const [caixa, filtrados, totais] = await Promise.all([
     montarResumoCaixa(ctx.repo, hoje),
-    listarFiltrados(ctx.repo, filtros),
+    ctx.repo.listarExtrato(filtros),
+    ctx.repo.totaisDoExtrato(filtros),
   ]);
-  const dias = agruparPorDia(filtrados);
+  // Já vêm do mais novo para o mais antigo.
+  const dias = [...Map.groupBy(filtrados, (l) => l.data)];
   const outros = descreverFiltros(filtros);
 
   return (
@@ -116,7 +112,7 @@ async function ConteudoImprimir({
       </header>
 
       <TotaisDoPeriodo
-        totais={somarTotais(filtrados)}
+        totais={totais}
         de={filtros.de}
         ate={filtros.ate}
       />
@@ -124,16 +120,16 @@ async function ConteudoImprimir({
       {dias.length === 0 ? (
         <p className="text-lg">Nada neste período com esses filtros.</p>
       ) : (
-        dias.map((d) => (
-          <section key={d.data} aria-labelledby={`p-${d.data}`}>
+        dias.map(([data, lancamentos]) => (
+          <section key={data} aria-labelledby={`p-${data}`}>
             <h2
-              id={`p-${d.data}`}
+              id={`p-${data}`}
               className="border-b-2 border-borda-forte pb-1 text-lg font-bold"
             >
-              {dataCompleta(d.data)}
+              {dataCompleta(data)}
             </h2>
             <ul className="divide-y divide-borda">
-              {d.lancamentos.map((l) => (
+              {lancamentos.map((l) => (
                 <li key={l.id} data-impressao-linha>
                   <LinhaLancamento
                     lancamento={l}

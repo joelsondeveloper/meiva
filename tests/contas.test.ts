@@ -119,7 +119,7 @@ describe("repositório por conta (em memória, como o RLS no banco)", () => {
     expect((await a.listar()).map((l) => l.descricao)).toEqual(["blusa", "saia fiado"]);
     expect((await b.listar()).map((l) => l.descricao)).toEqual(["calça"]);
     expect((await b.listar({ incluirAnulados: true })).map((l) => l.descricao)).toEqual(["calça"]);
-    expect(await b.listarFiados()).toEqual([]);
+    expect(await b.aReceber()).toEqual({ total: 0, porPessoa: [] });
     expect((await b.ultimos(10)).map((l) => l.id)).toEqual([deB.id]);
     expect(await b.buscarPorId(deA.id)).toBeNull();
     expect(a.todos()).toHaveLength(2);

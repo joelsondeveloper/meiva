@@ -9,12 +9,11 @@ import {
   type Lancamento,
 } from "@/lib/interpreter/schema";
 import { normalizarPessoa, pessoaCasa } from "@/lib/lancamentos/pessoa";
-import { calcularAReceber, calcularSaldo, type DevedorResumo } from "@/lib/lancamentos/saldo";
+import { semDetalhes, type DevedorResumo } from "@/lib/lancamentos/saldo";
 import type { LancamentoSalvo, RepositorioLancamentos } from "@/lib/lancamentos/tipos";
 import { LINK_SEUS_DADOS, type Cartao } from "@/lib/habilidades/cartao";
 import { habilidade, habilidadesProntas, type IdHabilidade } from "@/lib/habilidades/catalogo";
 import type { ServicoHabilidades } from "@/lib/habilidades/servico";
-import { agruparPorDia, listarFiltrados, somarTotais } from "@/lib/extrato/extrato";
 import { linkDoExtrato, MAX_BUSCA, periodoDoIntervalo } from "@/lib/extrato/filtros";
 
 /**
@@ -112,7 +111,7 @@ export function violacaoDeRegra(l: Lancamento, hoje: string): string | null {
 }
 
 async function devedores(repo: RepositorioLancamentos): Promise<DevedorResumo[]> {
-  return calcularAReceber(await repo.listarFiados()).porPessoa;
+  return semDetalhes(await repo.aReceber()).porPessoa;
 }
 
 function casarDevedores(lista: DevedorResumo[], consulta: string): DevedorResumo[] {
@@ -198,10 +197,11 @@ export async function buscarDevedores(
   args: z.infer<typeof BuscarDevedoresArgs>,
   { repo }: ContextoFerramentas,
 ): Promise<ExecucaoFerramenta> {
-  const lista = await devedores(repo);
+  const aReceber = semDetalhes(await repo.aReceber());
+  const lista = aReceber.porPessoa;
   if (!args.pessoa) {
     return {
-      resultado: { devedores: lista, total: lista.reduce((s, d) => s + d.valor_centavos, 0) },
+      resultado: { devedores: lista, total: aReceber.total },
       efeitos: {},
     };
   }
@@ -220,7 +220,8 @@ export async function buscarDevedores(
   return {
     resultado: {
       devedores: casados,
-      total: casados.reduce((s, d) => s + d.valor_centavos, 0),
+      // Aqui sobra no máximo uma pessoa (mais de uma é "ambiguo").
+      total: casados[0]?.valor_centavos ?? 0,
       ...(casados.length === 0 ? { mensagem: `Nenhum fiado em aberto para "${args.pessoa}".` } : {}),
     },
     efeitos: {},
@@ -237,15 +238,15 @@ export async function consultarResumo(
   args: z.infer<typeof ConsultarResumoArgs>,
   { repo }: ContextoFerramentas,
 ): Promise<ExecucaoFerramenta> {
-  const [periodo, fiados] = await Promise.all([repo.listar(args), repo.listarFiados()]);
+  const [periodo, aReceber] = await Promise.all([repo.somarPeriodo(args.de, args.ate), repo.aReceber()]);
   return {
     resultado: {
       de: args.de,
       ate: args.ate,
-      quantidade_lancamentos: periodo.length,
-      ...calcularSaldo(periodo),
+      quantidade_lancamentos: periodo.quantidade,
+      ...periodo.resumo,
       // Global (todos os fiados em aberto), não só do período.
-      a_receber: calcularAReceber(fiados),
+      a_receber: semDetalhes(aReceber),
     },
     efeitos: {},
   };
@@ -290,12 +291,10 @@ export async function consultarMovimentacoes(
   { repo, hoje, habilidades }: ContextoFerramentas,
 ): Promise<ExecucaoFerramenta> {
   const filtros = { periodo: periodoDoIntervalo(args.de, args.ate, hoje), ...args, formas: [...new Set(args.formas)] };
-  const todas = await listarFiltrados(repo, filtros);
-  const validas = todas.filter((l) => !l.anulado_em);
-  const totais = somarTotais(validas);
-  const itens = agruparPorDia(validas)
-    .flatMap((d) => d.lancamentos)
-    .slice(0, MAX_ITENS_CONSULTA);
+  const [totais, itens] = await Promise.all([
+    repo.totaisDoExtrato(filtros),
+    repo.listarExtrato(filtros, { incluirAnulados: false, limite: MAX_ITENS_CONSULTA }),
+  ]);
 
   const extratoLigado = habilidades ? await habilidades.servico.ligada("extrato_completo") : false;
   const link = linkDoExtrato(filtros);
@@ -311,7 +310,7 @@ export async function consultarMovimentacoes(
         quantidade: totais.quantidade,
       },
       movimentacoes: itens.map(paraIA),
-      mais_antigas_fora_da_lista: Math.max(0, validas.length - itens.length),
+      mais_antigas_fora_da_lista: Math.max(0, totais.quantidade - itens.length),
       extrato_ligado: extratoLigado,
       ...(extratoLigado
         ? { botao_na_tela: "A tela mostra um botão para abrir o extrato com estes filtros. Diga que é só tocar nele." }

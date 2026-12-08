@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  contaDaPessoa,
   contaEmAberto,
   dataCurta,
   dataLonga,
@@ -31,7 +32,12 @@ const pagamento = (data: string, valor: number): LancamentoDoFiado => ({
 });
 
 const mensagem = (historico: LancamentoDoFiado[], extra: { pessoa?: string; chavePix?: string } = {}) =>
-  montarMensagemCobranca({ pessoa: extra.pessoa ?? "Marta Souza", historico, hoje: HOJE, chavePix: extra.chavePix });
+  montarMensagemCobranca({
+    pessoa: extra.pessoa ?? "Marta Souza",
+    conta: contaDaPessoa(historico),
+    hoje: HOJE,
+    chavePix: extra.chavePix,
+  });
 
 describe("formatação", () => {
   test("valor em reais no formato R$ 145,00, com espaço comum", () => {
@@ -179,7 +185,7 @@ describe("link do WhatsApp", () => {
     );
     const texto = montarMensagemCobranca({
       pessoa: "Ângela",
-      historico: longas,
+      conta: contaDaPessoa(longas),
       hoje: HOJE,
       chavePix: "çãõéí".repeat(15),
       maxTamanhoLink: 1500,
@@ -194,7 +200,7 @@ describe("link do WhatsApp", () => {
 
   test("no teto padrão, 5 compras com descrição no limite e chave Pix longa cabem", () => {
     const longas = Array.from({ length: 7 }, (_, i) => compra(`2026-11-${10 + i}`, 123456, "ção ".repeat(30)));
-    const texto = montarMensagemCobranca({ pessoa: "Ângela", historico: longas, hoje: HOJE, chavePix: "ç".repeat(77) });
+    const texto = montarMensagemCobranca({ pessoa: "Ângela", conta: contaDaPessoa(longas), hoje: HOJE, chavePix: "ç".repeat(77) });
     expect(texto.match(/^• /gm)).toHaveLength(5);
     expect(linkWhatsApp(texto).length).toBeLessThanOrEqual(MAX_TAMANHO_LINK);
   });

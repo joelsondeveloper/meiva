@@ -16,11 +16,11 @@ import {
   textoDoErro,
 } from "@/lib/chat/api";
 import {
-  agruparPorDia,
   ajustarTotais,
   dataCompleta,
   legendaDoIntervalo,
   passaNosFiltros,
+  trocarNosDias,
   type PaginaExtrato,
   type Totais,
 } from "@/lib/extrato/extrato";
@@ -150,9 +150,8 @@ export function ListaDoExtrato({
   /** Novo "dinheiro no caixa" depois de uma ação. */
   onSaldo: (centavos: number) => void;
 }) {
-  const [lancamentos, setLancamentos] = useState<LancamentoSalvo[]>(() =>
-    inicial.dias.flatMap((d) => d.lancamentos),
-  );
+  // Dias inteiros, com os totais de cada um já somados no banco.
+  const [dias, setDias] = useState(inicial.dias);
   const [totais, setTotais] = useState(inicial.totais);
   const [proximo, setProximo] = useState(inicial.proximo);
   const [carregando, setCarregando] = useState(false);
@@ -161,18 +160,13 @@ export function ListaDoExtrato({
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [aviso, setAviso] = useState<Aviso | null>(null);
 
-  const dias = agruparPorDia(lancamentos);
-
   async function carregarMais() {
     if (!proximo) return;
     setCarregando(true);
     setErro(null);
     try {
       const p = await buscarMaisExtrato(query, proximo);
-      setLancamentos((atual) => [
-        ...atual,
-        ...p.dias.flatMap((d) => d.lancamentos),
-      ]);
+      setDias((atual) => [...atual, ...p.dias]);
       setProximo(p.proximo);
     } catch (e) {
       setErro(textoDoErro(e));
@@ -187,12 +181,7 @@ export function ListaDoExtrato({
     const validas = entram.filter(
       (l) => ids.has(l.id) || passaNosFiltros(l, filtros),
     );
-    setLancamentos((atual) => {
-      const i = atual.findIndex((l) => ids.has(l.id));
-      const resto = atual.filter((l) => !ids.has(l.id));
-      const pos = i === -1 ? resto.length : Math.min(i, resto.length);
-      return [...resto.slice(0, pos), ...validas, ...resto.slice(pos)];
-    });
+    setDias((atual) => trocarNosDias(atual, saem, validas));
     setTotais((t) => ajustarTotais(t, saem, validas));
   }
 
