@@ -97,6 +97,13 @@ export const rateLimitCodigo = criarRateLimit({ limite: 8, janelaMs: 10 * 60 * 1
 /** Botões da tela Produtos e das perguntas de estoque no chat: 200 a cada 10 minutos por pessoa. */
 export const rateLimitProdutos = criarRateLimit({ limite: 200, janelaMs: 10 * 60 * 1000 });
 
+/*
+ * "Começar do zero" e "Apagar minha conta": raros e sem volta, 3 por hora por
+ * pessoa.
+ */
+export const rateLimitZerar = criarRateLimit({ limite: 3, janelaMs: 60 * 60 * 1000 });
+export const rateLimitApagarConta = criarRateLimit({ limite: 3, janelaMs: 60 * 60 * 1000 });
+
 const json429 = (mensagem: string, tenteEmSegundos: number) =>
   Response.json(
     { error: mensagem },

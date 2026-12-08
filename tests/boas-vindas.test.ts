@@ -7,6 +7,7 @@ import {
   limparSegmento,
   mostrarBoasVindas,
   primeiroNome,
+  ROTEIRO,
 } from "@/lib/habilidades/boas-vindas";
 import { marcosCompletos, marcosDasChamadas, marcosFeitos } from "@/lib/habilidades/marcos";
 import { PERFIL_NOVO, type Perfil } from "@/lib/habilidades/tipos";
@@ -203,5 +204,12 @@ describe("rotas de boas-vindas e habilidades", () => {
     const b = await (await rotaPerfil.GET(new Request("http://localhost/api/perfil"))).json();
     expect(b.habilidades[0]).toMatchObject({ ligada: false });
     expect(await habilidadesDe(USUARIO_B).listar()).toEqual([]);
+  });
+});
+
+describe("texto do Fiados ligado", () => {
+  test("serve para celular e computador (não cita lado da tela)", () => {
+    expect(ROTEIRO.fiadoLigadoAba).toBe("A aba Fiados apareceu junto com as outras abas.");
+    expect(ROTEIRO.fiadoLigadoAba).not.toMatch(/esquerda|direita|embaixo/i);
   });
 });

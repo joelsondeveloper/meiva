@@ -51,7 +51,14 @@ export function comEstoque(repo: RepositorioLancamentos, estoque: RepositorioEst
   return {
     inserir: (l) => repo.inserir(l),
     listar: (f) => repo.listar(f),
-    listarFiados: () => repo.listarFiados(),
+    // Somas, extrato e fiados continuam sendo feitos pelo repositório (no banco).
+    somarPeriodo: (de, ate) => repo.somarPeriodo(de, ate),
+    aReceber: () => repo.aReceber(),
+    listarFiadosDaPessoa: (chave) => repo.listarFiadosDaPessoa(chave),
+    contaEmAberto: (chave) => repo.contaEmAberto(chave),
+    totaisDoExtrato: (f) => repo.totaisDoExtrato(f),
+    paginaDoExtrato: (f, antes, porPagina) => repo.paginaDoExtrato(f, antes, porPagina),
+    listarExtrato: (f, opcoes) => repo.listarExtrato(f, opcoes),
     ultimos: (n) => repo.ultimos(n),
     buscarPorId: (id) => repo.buscarPorId(id),
     async anular(id) {

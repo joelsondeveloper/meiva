@@ -1,4 +1,8 @@
+import { cookies } from "next/headers";
 import { connection } from "next/server";
+import { criarContaMemoria } from "@/lib/conta/memoria";
+import { criarContaSupabase } from "@/lib/conta/supabase";
+import type { Conta } from "@/lib/conta/tipos";
 import { type Cotas, cotasSupabase, criarCotasMemoria } from "@/lib/cotas";
 import { cenarioDemoAtivo, USUARIO_DEMO } from "@/lib/dados/modo-demo";
 import { estoqueDemo, habilidadesDemo, repositorioDemo } from "@/lib/dados/repositorio";
@@ -33,6 +37,8 @@ export type Contexto = {
   habilidades: ServicoHabilidades;
   /** Produtos e estoque (mesmo cliente, mesmo RLS). `repo` já acerta as peças ao anular, restaurar e corrigir. */
   estoque: RepositorioEstoque;
+  /** Todos os dados da pessoa de uma vez: contar, exportar, zerar e apagar. */
+  conta: Conta;
 };
 
 let cotasDemo: ReturnType<typeof criarCotasMemoria> | undefined;
@@ -46,12 +52,16 @@ export async function contextoDaRequisicao(): Promise<Contexto | null> {
   if (cenario) {
     cotasDemo ??= criarCotasMemoria();
     const estoque = await estoqueDemo(cenario);
+    const repo = repositorioDemo(cenario);
+    const habilidades = habilidadesDemo(cenario);
+    const cotas = cotasDemo;
     return {
       userId: USUARIO_DEMO,
-      repo: comEstoque(repositorioDemo(cenario), estoque),
+      repo: comEstoque(repo, estoque),
       estoque,
-      cotas: cotasDemo.paraUsuario(USUARIO_DEMO),
-      habilidades: criarServicoHabilidades(habilidadesDemo(cenario)),
+      cotas: cotas.paraUsuario(USUARIO_DEMO),
+      habilidades: criarServicoHabilidades(habilidades),
+      conta: criarContaMemoria({ lancamentos: repo, habilidades, apagarCotas: () => cotas.limparDe(USUARIO_DEMO) }),
     };
   }
 
@@ -61,13 +71,21 @@ export async function contextoDaRequisicao(): Promise<Contexto | null> {
   if (!userId) return null;
 
   const estoque = criarRepositorioEstoqueSupabase(supabase, userId);
+  const admin = getSupabaseAdminClient();
   return {
     userId,
     repo: comEstoque(criarRepositorioSupabase(supabase, userId), estoque),
     estoque,
-    cotas: cotasSupabase(getSupabaseAdminClient(), userId),
+    cotas: cotasSupabase(admin, userId),
+    conta: criarContaSupabase({ supabase, admin, userId, apagarCookiesDaSessao }),
     habilidades: criarServicoHabilidades(criarRepositorioHabilidadesSupabase(supabase, userId)),
   };
+}
+
+/** Tira os cookies de sessão do Supabase (sb-…-auth-token e seus pedaços). */
+async function apagarCookiesDaSessao(): Promise<void> {
+  const loja = await cookies();
+  for (const { name } of loja.getAll()) if (/^sb-.+-auth-token/.test(name)) loja.delete(name);
 }
 
 /** 401 em JSON, igual ao do proxy. */

@@ -38,6 +38,7 @@ describe("definições", () => {
       "ligar_habilidade",
       "listar_ultimos",
       "mostrar_habilidades",
+      "onde_apagar_dados",
       "parar_sugestoes",
       "registrar_entrada_estoque",
       "registrar_lancamentos",

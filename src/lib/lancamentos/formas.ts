@@ -65,8 +65,16 @@ export function agruparEntradasPorForma(lancamentos: readonly LancamentoParaForm
     soma.set(forma, (soma.get(forma) ?? 0) + l.valor_centavos);
   }
 
-  const comValor = ORDEM.filter((f) => (soma.get(f) ?? 0) > 0)
-    .map((forma) => ({ forma, valor_centavos: soma.get(forma) ?? 0 }))
+  return montarEntradasPorForma(Object.fromEntries(soma), aReceber);
+}
+
+/** Monta as linhas da tela a partir das somas por forma (no app, feitas no banco). */
+export function montarEntradasPorForma(
+  somas: Partial<Record<FormaDoResumo, number>>,
+  aReceber: number,
+): EntradasPorForma {
+  const comValor = ORDEM.filter((f) => (somas[f] ?? 0) > 0)
+    .map((forma) => ({ forma, valor_centavos: somas[forma] ?? 0 }))
     .sort((a, b) => b.valor_centavos - a.valor_centavos || ORDEM.indexOf(a.forma) - ORDEM.indexOf(b.forma));
 
   const total = comValor.reduce((s, f) => s + f.valor_centavos, 0);

@@ -1,5 +1,6 @@
 import type { Lancamento } from "@/lib/interpreter/schema";
 import { normalizarPessoa } from "./pessoa";
+import type { AReceberPorPessoa, Devedor } from "./tipos";
 
 /** Resumo do caixa num período. Todos os valores em centavos. */
 export type Resumo = {
@@ -44,7 +45,11 @@ type LancamentoParaAReceber = Pick<Lancamento, "natureza" | "valor_centavos" | "
 };
 
 /**
- * Calcula o resumo do caixa.
+ * Calcula o resumo do caixa de uma lista completa.
+ *
+ * No app, os totais do que está no banco são somados LÁ (migração 0007, que
+ * repete estas regras: mudou aqui, mude lá). Esta função serve ao repositório
+ * em memória e a listas pequenas que a tela já tem na mão.
  *
  * Regras:
  *  - anulados (desfeitos) não contam;
@@ -89,11 +94,12 @@ export function calcularSaldo(lancamentos: readonly LancamentoParaSaldo[]): Resu
 
 /**
  * "A receber" por pessoa: vendas fiado da pessoa menos recebimentos dela.
- * Nomes são agrupados pelo nome normalizado; o nome exibido é o mais recente.
- * Só aparece quem ainda deve (> 0). Fiado sem pessoa vira "Sem nome".
+ * Nomes são agrupados pelo nome normalizado; o nome exibido é o do último da
+ * lista (passe do mais antigo para o mais novo). Só aparece quem ainda deve
+ * (> 0). Fiado sem pessoa vira "Sem nome". No banco: função a_receber.
  */
-export function calcularAReceber(lancamentos: readonly LancamentoParaAReceber[]): AReceber {
-  const porChave = new Map<string, DevedorResumo>();
+export function agruparDevedores(lancamentos: readonly LancamentoParaAReceber[]): AReceberPorPessoa {
+  const porChave = new Map<string, Devedor>();
 
   for (const l of lancamentos) {
     if (l.anulado_em) continue;
@@ -104,9 +110,10 @@ export function calcularAReceber(lancamentos: readonly LancamentoParaAReceber[])
 
     const nome = l.pessoa?.trim() || "Sem nome";
     const chave = normalizarPessoa(nome);
-    const atual = porChave.get(chave) ?? { pessoa: nome, valor_centavos: 0 };
+    const atual = porChave.get(chave) ?? { chave, pessoa: nome, valor_centavos: 0, compras: 0 };
     atual.pessoa = nome;
     atual.valor_centavos += sinal * l.valor_centavos;
+    if (sinal === 1) atual.compras += 1;
     porChave.set(chave, atual);
   }
 
@@ -114,4 +121,16 @@ export function calcularAReceber(lancamentos: readonly LancamentoParaAReceber[])
     .filter((d) => d.valor_centavos > 0)
     .sort((a, b) => b.valor_centavos - a.valor_centavos);
   return { total: porPessoa.reduce((s, d) => s + d.valor_centavos, 0), porPessoa };
+}
+
+/** Só nome e valor de cada um: o formato da API e das ferramentas. */
+export function semDetalhes(aReceber: AReceberPorPessoa): AReceber {
+  return {
+    total: aReceber.total,
+    porPessoa: aReceber.porPessoa.map(({ pessoa, valor_centavos }) => ({ pessoa, valor_centavos })),
+  };
+}
+
+export function calcularAReceber(lancamentos: readonly LancamentoParaAReceber[]): AReceber {
+  return semDetalhes(agruparDevedores(lancamentos));
 }

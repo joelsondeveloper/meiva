@@ -9,12 +9,11 @@ import {
   type Lancamento,
 } from "@/lib/interpreter/schema";
 import { normalizarPessoa, pessoaCasa } from "@/lib/lancamentos/pessoa";
-import { calcularAReceber, calcularSaldo, type DevedorResumo } from "@/lib/lancamentos/saldo";
+import { semDetalhes, type DevedorResumo } from "@/lib/lancamentos/saldo";
 import type { LancamentoSalvo, RepositorioLancamentos } from "@/lib/lancamentos/tipos";
-import type { Cartao } from "@/lib/habilidades/cartao";
+import { LINK_SEUS_DADOS, type Cartao } from "@/lib/habilidades/cartao";
 import { habilidade, habilidadesProntas, type IdHabilidade } from "@/lib/habilidades/catalogo";
 import type { ServicoHabilidades } from "@/lib/habilidades/servico";
-import { agruparPorDia, listarFiltrados, somarTotais } from "@/lib/extrato/extrato";
 import { linkDoExtrato, MAX_BUSCA, periodoDoIntervalo } from "@/lib/extrato/filtros";
 import { semEstoqueNoBanco, type RepositorioEstoque } from "@/lib/estoque/tipos";
 import type { RespostaEstoque } from "@/lib/estoque/textos";
@@ -135,7 +134,7 @@ export function violacaoDeRegra(l: Lancamento, hoje: string): string | null {
 }
 
 async function devedores(repo: RepositorioLancamentos): Promise<DevedorResumo[]> {
-  return calcularAReceber(await repo.listarFiados()).porPessoa;
+  return semDetalhes(await repo.aReceber()).porPessoa;
 }
 
 function casarDevedores(lista: DevedorResumo[], consulta: string): DevedorResumo[] {
@@ -247,10 +246,11 @@ export async function buscarDevedores(
   args: z.infer<typeof BuscarDevedoresArgs>,
   { repo }: ContextoFerramentas,
 ): Promise<ExecucaoFerramenta> {
-  const lista = await devedores(repo);
+  const aReceber = semDetalhes(await repo.aReceber());
+  const lista = aReceber.porPessoa;
   if (!args.pessoa) {
     return {
-      resultado: { devedores: lista, total: lista.reduce((s, d) => s + d.valor_centavos, 0) },
+      resultado: { devedores: lista, total: aReceber.total },
       efeitos: {},
     };
   }
@@ -269,7 +269,8 @@ export async function buscarDevedores(
   return {
     resultado: {
       devedores: casados,
-      total: casados.reduce((s, d) => s + d.valor_centavos, 0),
+      // Aqui sobra no máximo uma pessoa (mais de uma é "ambiguo").
+      total: casados[0]?.valor_centavos ?? 0,
       ...(casados.length === 0 ? { mensagem: `Nenhum fiado em aberto para "${args.pessoa}".` } : {}),
     },
     efeitos: {},
@@ -286,15 +287,15 @@ export async function consultarResumo(
   args: z.infer<typeof ConsultarResumoArgs>,
   { repo }: ContextoFerramentas,
 ): Promise<ExecucaoFerramenta> {
-  const [periodo, fiados] = await Promise.all([repo.listar(args), repo.listarFiados()]);
+  const [periodo, aReceber] = await Promise.all([repo.somarPeriodo(args.de, args.ate), repo.aReceber()]);
   return {
     resultado: {
       de: args.de,
       ate: args.ate,
-      quantidade_lancamentos: periodo.length,
-      ...calcularSaldo(periodo),
+      quantidade_lancamentos: periodo.quantidade,
+      ...periodo.resumo,
       // Global (todos os fiados em aberto), não só do período.
-      a_receber: calcularAReceber(fiados),
+      a_receber: semDetalhes(aReceber),
     },
     efeitos: {},
   };
@@ -339,12 +340,10 @@ export async function consultarMovimentacoes(
   { repo, hoje, habilidades }: ContextoFerramentas,
 ): Promise<ExecucaoFerramenta> {
   const filtros = { periodo: periodoDoIntervalo(args.de, args.ate, hoje), ...args, formas: [...new Set(args.formas)] };
-  const todas = await listarFiltrados(repo, filtros);
-  const validas = todas.filter((l) => !l.anulado_em);
-  const totais = somarTotais(validas);
-  const itens = agruparPorDia(validas)
-    .flatMap((d) => d.lancamentos)
-    .slice(0, MAX_ITENS_CONSULTA);
+  const [totais, itens] = await Promise.all([
+    repo.totaisDoExtrato(filtros),
+    repo.listarExtrato(filtros, { incluirAnulados: false, limite: MAX_ITENS_CONSULTA }),
+  ]);
 
   const extratoLigado = habilidades ? await habilidades.servico.ligada("extrato_completo") : false;
   const link = linkDoExtrato(filtros);
@@ -360,7 +359,7 @@ export async function consultarMovimentacoes(
         quantidade: totais.quantidade,
       },
       movimentacoes: itens.map(paraIA),
-      mais_antigas_fora_da_lista: Math.max(0, validas.length - itens.length),
+      mais_antigas_fora_da_lista: Math.max(0, totais.quantidade - itens.length),
       extrato_ligado: extratoLigado,
       ...(extratoLigado
         ? { botao_na_tela: "A tela mostra um botão para abrir o extrato com estes filtros. Diga que é só tocar nele." }
@@ -606,6 +605,25 @@ export async function mostrarHabilidades(_args: unknown, ctx: ContextoFerramenta
   };
 }
 
+// --- apagar os dados ---------------------------------------------------------
+
+/**
+ * O chat NUNCA apaga os dados nem a conta: só diz onde fica e mostra o botão.
+ * Quem apaga é a pessoa, na tela, com as duas confirmações.
+ */
+export async function ondeApagarDados(): Promise<ExecucaoFerramenta> {
+  return {
+    resultado: {
+      apagou: false,
+      onde: "Mais > Seus dados",
+      opcoes: ["Começar do zero (apaga o que foi anotado e mantém a conta)", "Apagar minha conta (apaga tudo, inclusive a conta)"],
+      instrucao:
+        "Diga que você não apaga pelo chat, que isso fica em Mais > Seus dados e que é só tocar no botão da tela. Não escreva o endereço.",
+    },
+    efeitos: { cartao: { tipo: "link", href: LINK_SEUS_DADOS, rotulo: "Abrir Seus dados" } },
+  };
+}
+
 // --- catálogo ----------------------------------------------------------------
 
 type Ferramenta = {
@@ -726,6 +744,12 @@ export const FERRAMENTAS = {
       "Mostra no chat um cartão com TODAS as funções extras e o botão Ligar/Desligar. Use quando a pessoa quer conhecer ou configurar o app (\"o que mais você faz?\"). Não é sugestão: vale mesmo com sugestões desligadas.",
     args: SemArgs,
     executar: mostrarHabilidades,
+  },
+  onde_apagar_dados: {
+    descricao:
+      "A pessoa quer apagar TUDO, recomeçar do zero, excluir os dados ou a conta. Não apaga nada: mostra o botão para Mais > Seus dados.",
+    args: SemArgs,
+    executar: ondeApagarDados,
   },
 } satisfies Record<string, Ferramenta>;
 

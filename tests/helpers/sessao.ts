@@ -1,5 +1,6 @@
 import { BancoMemoria, RepositorioMemoria } from "@/lib/agente/repositorio-memoria";
 import type { Contexto } from "@/lib/auth/contexto";
+import { criarContaMemoria } from "@/lib/conta/memoria";
 import { criarCotasMemoria, type Limites } from "@/lib/cotas";
 import { comEstoque } from "@/lib/estoque/com-estoque";
 import { BancoEstoqueMemoria, RepositorioEstoqueMemoria } from "@/lib/estoque/repositorio-memoria";
@@ -54,12 +55,21 @@ export const repoDe = (userId: string) => new RepositorioMemoria([], { banco: se
 export function contextoFalso(): Contexto | null {
   const { userId } = sessaoFalsa;
   if (!userId) return null;
+  const cotas = sessaoFalsa.cotas;
   return {
     userId,
     // O userId continua à vista no embrulho, para os testes conferirem de quem é o repositório.
     repo: Object.assign(comEstoque(repoDe(userId), estoqueDe(userId)), { userId }),
     estoque: estoqueDe(userId),
-    cotas: sessaoFalsa.cotas.paraUsuario(userId),
+    cotas: cotas.paraUsuario(userId),
+    conta: criarContaMemoria({
+      lancamentos: repoDe(userId),
+      habilidades: habilidadesDe(userId),
+      apagarCotas: () => cotas.limparDe(userId),
+      encerrar: () => {
+        sessaoFalsa.userId = null;
+      },
+    }),
     habilidades: criarServicoHabilidades(habilidadesDe(userId), { agora: () => sessaoFalsa.agora() }),
   };
 }

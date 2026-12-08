@@ -67,7 +67,7 @@ describe("agente", () => {
     expect(primeira).toMatchObject({ model: "teste/modelo", temperature: 0, max_tokens: 3000, tool_choice: "auto" });
     expect(primeira.messages[0]).toEqual({ role: "system", content: SYSTEM_PROMPT_AGENTE });
     expect(primeira.messages[1].content).toContain(HOJE);
-    expect(primeira.tools).toHaveLength(20);
+    expect(primeira.tools).toHaveLength(21);
 
     const segunda = create.mock.calls[1][0].messages;
     expect(segunda.at(-1)).toMatchObject({ role: "tool", tool_call_id: "call_0" });

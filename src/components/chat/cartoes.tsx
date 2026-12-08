@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { BOTAO_CHEIO, BOTAO_CONTORNO, BotaoLigarDesligar, EstadoLigada } from "@/components/habilidades/botao-ligar";
 import { IconeAvancar, IconeCerto, IconeCirculo, IconeExtrato, IconeMarco } from "@/components/icones";
-import { ehLinkDoExtrato } from "@/lib/habilidades/cartao";
+import { ehLinkDoCartao, LINK_SEUS_DADOS } from "@/lib/habilidades/cartao";
 import { dependentesDe } from "@/lib/habilidades/catalogo";
 import type { Cartao } from "@/lib/habilidades/cartao";
 import { marcosCompletos, marcosFeitos, PARABENS_MARCOS, TEXTO_MARCO } from "@/lib/habilidades/marcos";
@@ -181,15 +181,15 @@ export function CartaoMarcos({
   );
 }
 
-/** Botão para o Extrato já filtrado (o agente monta o endereço; só links internos do extrato). */
+/** Botão para o Extrato já filtrado ou para "Seus dados" (só links internos). */
 export function CartaoLink({ cartao }: { cartao: Extract<Cartao, { tipo: "link" }> }) {
-  if (!ehLinkDoExtrato(cartao.href)) return null;
+  if (!ehLinkDoCartao(cartao.href)) return null;
   return (
     <Link
       href={cartao.href}
       className="inline-flex min-h-12 items-center gap-2 self-start rounded-controle border border-borda-forte bg-superficie px-4 text-lg font-bold transition-[background-color,scale] duration-150 hover:bg-primaria-suave active:scale-[0.98]"
     >
-      <IconeExtrato className="size-5 text-primaria" />
+      {cartao.href !== LINK_SEUS_DADOS && <IconeExtrato className="size-5 text-primaria" />}
       {cartao.rotulo}
       <IconeAvancar className="size-5" />
     </Link>
