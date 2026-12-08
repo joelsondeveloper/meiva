@@ -12,10 +12,14 @@ import {
   type ItemVenda,
   type Movimento,
   type Peca,
+  type Pendencia,
+  type PendenciaNova,
   type Produto,
   type RefPeca,
   type RepositorioEstoque,
   type VendaNova,
+  PENDENCIA_SUBSTITUIDA,
+  VALIDADE_PENDENCIA_MS,
 } from "./tipos";
 
 type Dono<T> = T & { user_id: string };
@@ -27,6 +31,7 @@ export class BancoEstoqueMemoria {
   pecas: Dono<Peca>[] = [];
   itens: Dono<ItemGuardado>[] = [];
   movimentos: Dono<Movimento>[] = [];
+  pendencias: Dono<Pendencia>[] = [];
   seq = 0;
 }
 
@@ -45,6 +50,65 @@ export class RepositorioEstoqueMemoria implements RepositorioEstoque {
     /** Relógio dos movimentos (a demonstração usa datas de verdade). */
     public agora: () => string = () => new Date(Date.UTC(2026, 0, 1, 0, 0, this.banco.seq)).toISOString(),
   ) {}
+
+  /** Relógio da validade das pendências (os testes adiantam). */
+  relogio: () => number = () => Date.now();
+
+  private aberta(p: Pendencia) {
+    return p.estado === "aberta" && Date.parse(p.expira_em) > this.relogio();
+  }
+
+  async criarPendencias(novas: readonly PendenciaNova[]) {
+    return novas.map((n) => {
+      for (const p of this.meus(this.banco.pendencias)) {
+        if (p.chave === n.chave && p.estado === "aberta") Object.assign(p, { estado: "resolvida", desfecho: PENDENCIA_SUBSTITUIDA });
+      }
+      const nova: Dono<Pendencia> = {
+        ...structuredClone(n),
+        id: this.id(),
+        estado: "aberta",
+        desfecho: null,
+        expira_em: new Date(this.relogio() + VALIDADE_PENDENCIA_MS).toISOString(),
+        user_id: this.userId,
+      };
+      this.banco.pendencias.push(nova);
+      return semDono(nova);
+    });
+  }
+
+  async pendencia(id: string) {
+    const p = this.meus(this.banco.pendencias).find((x) => x.id === id);
+    return p ? semDono(p) : null;
+  }
+
+  async pendenciasAbertas() {
+    return this.meus(this.banco.pendencias).filter((p) => this.aberta(p)).map(semDono);
+  }
+
+  async pendenciasDaVenda(lancamentoId: string) {
+    return this.meus(this.banco.pendencias).filter((p) => p.lancamento_id === lancamentoId).map(semDono);
+  }
+
+  async fecharPendencia(id: string, desfecho: string) {
+    const p = this.meus(this.banco.pendencias).find((x) => x.id === id);
+    if (!p || !this.aberta(p)) return false;
+    Object.assign(p, { estado: "resolvida", desfecho });
+    return true;
+  }
+
+  async concluirPendencia(id: string, desfecho: string) {
+    const p = this.meus(this.banco.pendencias).find((x) => x.id === id);
+    if (p) p.desfecho = desfecho;
+  }
+
+  async reabrirPendencia(id: string) {
+    const p = this.meus(this.banco.pendencias).find((x) => x.id === id);
+    if (p) Object.assign(p, { estado: "aberta", desfecho: null });
+  }
+
+  async moverPendencias(de: string, para: string) {
+    for (const p of this.meus(this.banco.pendencias)) if (p.lancamento_id === de) p.lancamento_id = para;
+  }
 
   private get userId() {
     return this.lancamentos.userId;

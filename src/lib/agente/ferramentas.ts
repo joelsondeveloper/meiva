@@ -17,6 +17,7 @@ import type { ServicoHabilidades } from "@/lib/habilidades/servico";
 import { linkDoExtrato, MAX_BUSCA, periodoDoIntervalo } from "@/lib/extrato/filtros";
 import { semEstoqueNoBanco, type RepositorioEstoque } from "@/lib/estoque/tipos";
 import type { RespostaEstoque } from "@/lib/estoque/textos";
+import { fecharAbertas } from "@/lib/estoque/pendencias";
 import { ErroFerramenta } from "./erro-ferramenta";
 import {
   arquivarProduto,
@@ -33,6 +34,8 @@ import {
   ItemVendaArgs,
   planejar,
   registrarEntrada,
+  resolverPendencia,
+  ResolverPendenciaArgs,
   retornoDaVenda,
   vincularProduto,
   VincularArgs,
@@ -84,6 +87,8 @@ export type Efeitos = {
   estoque?: RespostaEstoque;
   /** Peças cuja quantidade a pessoa informou (a tela marca a pergunta). */
   contadas?: { pecaId: string; contagem: number }[];
+  /** Perguntas de estoque encerradas agora (a tela tira os botões). */
+  pendencias?: { id: string; desfecho: string }[];
   /** A correção criou outro lançamento no lugar deste id (venda com peças). */
   substituiu?: string;
 };
@@ -213,13 +218,13 @@ export async function registrarLancamentos(
   }
 
   let criados: LancamentoSalvo[] | null = null;
-  let retorno: ReturnType<typeof retornoDaVenda> | null = null;
+  let retorno: Awaited<ReturnType<typeof retornoDaVenda>> | null = null;
   if (produtos) {
     try {
       // Tudo numa operação só: venda, peças e contagem.
       const r = await produtos.estoque.registrarVendas(prontos.map((lancamento, i) => ({ lancamento, itens: planos[i]?.itens ?? [] })));
       criados = r.criados;
-      retorno = retornoDaVenda(
+      retorno = await retornoDaVenda(
         r.efeitos,
         r.criados.flatMap((lancamento, i) => (planos[i] ? [{ lancamento, plano: planos[i] }] : [])),
         produtos,
@@ -386,6 +391,7 @@ export async function desfazerLancamento(
   if (produtos?.contando && (await produtos.estoque.itensDe([args.id])).length) {
     const r = await produtos.estoque.anularVenda(args.id);
     if (!r) throw new ErroFerramenta(`Não consegui desfazer ${args.id}.`);
+    await fecharAbertas(produtos.estoque, (p) => p.lancamento_id === args.id, () => "a venda foi desfeita");
     const ecos = ecosDeDevolucao(r.efeitos).map((e) => ({ ...e, lancamentoId: null }));
     return {
       resultado: { desfeito: paraIA(r.lancamento), pecas_devolvidas: ecos.map((e) => e.texto) },
@@ -394,6 +400,7 @@ export async function desfazerLancamento(
   }
   const anulado = await repo.anular(args.id);
   if (!anulado) throw new ErroFerramenta(`Não consegui desfazer ${args.id}.`);
+  if (produtos) await fecharAbertas(produtos.estoque, (p) => p.lancamento_id === args.id, () => "a venda foi desfeita");
   return { resultado: { desfeito: paraIA(anulado) }, efeitos: { anulado } };
 }
 
@@ -439,7 +446,9 @@ export async function corrigirLancamento(
         plano.itens,
       );
       if (!r) throw new ErroFerramenta(`Não consegui corrigir ${id}.`);
-      const retorno = retornoDaVenda(r.efeitos, [{ lancamento: r.criado, plano }], produtos);
+      // A lista nova vale: as perguntas da venda antiga se encerram.
+      await fecharAbertas(produtos.estoque, (p) => p.lancamento_id === id, () => "a venda foi corrigida");
+      const retorno = await retornoDaVenda(r.efeitos, [{ lancamento: r.criado, plano }], produtos);
       return {
         resultado: { antes: paraIA(atual), depois: paraIA(r.criado), ...retorno.paraIA },
         efeitos: { corrigido: r.criado, substituiu: id, estoque: retorno.estoque },
@@ -700,9 +709,15 @@ export const FERRAMENTAS = {
     args: ArquivarArgs,
     executar: arquivarProduto,
   },
+  resolver_pendencia: {
+    descricao:
+      "A pessoa respondeu, em texto ou voz, a uma pergunta aberta na tela (preço, produto parecido ou contagem). É o único jeito de a resposta valer: não responda só falando.",
+    args: ResolverPendenciaArgs,
+    executar: resolverPendencia,
+  },
   vincular_produto: {
     descricao:
-      "Liga o produto a uma venda JÁ anotada que ficou sem ele (a pessoa respondeu em texto se o produto parecido é o mesmo). Use o nome do produto escolhido, ou e_produto_novo true.",
+      "Liga o produto a uma venda JÁ anotada que ficou sem ele, ou TROCA o produto errado (trocar_de). Nunca soma peças além das que a pessoa disse. Se há pergunta aberta sobre a venda, use resolver_pendencia.",
     args: VincularArgs,
     executar: vincularProduto,
   },

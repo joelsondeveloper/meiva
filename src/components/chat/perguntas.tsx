@@ -13,15 +13,6 @@ export type Toque = { acao: "informar"; contagem: number } | { acao: "depois" | 
 const CAMPO =
   "block min-h-12 w-28 rounded-controle border border-borda-forte bg-fundo px-4 py-2 text-lg text-texto placeholder:text-texto-suave";
 
-function jaRespondida(p: Pergunta): string | null {
-  if (p.resposta === null) return null;
-  if (p.tipo === "contagem") {
-    return p.resposta === "depois" ? "Ficou para depois. Está em “Conferir contagem”." : `Anotado: você tem ${p.resposta} ${p.nome}.`;
-  }
-  if (p.tipo === "preco") return p.resposta === "atualizado" ? "Preço guardado atualizado." : "O preço guardado continua o mesmo.";
-  return p.resposta === "mesmo" ? `Juntei com ${p.candidato.nome}.` : `Ficou como outro produto: ${p.falado}.`;
-}
-
 /**
  * Pergunta de produtos ou estoque embaixo da resposta, com botões. A venda já
  * está salva: responder (ou não) nunca muda o caixa.
@@ -51,7 +42,8 @@ export function CartaoPergunta({ pergunta: p, onResponder }: { pergunta: Pergunt
     void responder({ acao: "informar", contagem: n });
   }
 
-  const feito = jaRespondida(p);
+  // Pergunta guardada por uma versão antiga não tem pendência no servidor: sem botões.
+  const feito = p.chave ? p.resposta : "Essa pergunta é antiga. Responda pela conversa.";
   const botao = (rotulo: string, t: Toque, cheio = false) => (
     <button type="button" className={cheio ? BOTAO_CHEIO : BOTAO_CONTORNO} disabled={ocupado} onClick={() => void responder(t)}>
       {rotulo}

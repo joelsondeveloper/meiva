@@ -1,4 +1,5 @@
 import type { Lancamento } from "@/lib/interpreter/schema";
+import type { Pergunta } from "./textos";
 import type { LancamentoSalvo, Substituicao } from "@/lib/lancamentos/tipos";
 
 /**
@@ -120,6 +121,27 @@ export type CamposProduto = Partial<{
 
 export type CamposPeca = Partial<{ preco_centavos: number | null; estoque_minimo: number | null }>;
 
+/** Uma pergunta com botões esperando resposta. Fecha uma vez só e vence sozinha. */
+export type Pendencia = {
+  id: string;
+  tipo: Pergunta["tipo"];
+  /** Mesma chave = mesma pergunta: a nova fecha a antiga. */
+  chave: string;
+  lancamento_id: string | null;
+  /** Quantas peças a pessoa disse na venda: os itens nunca passam disso. */
+  quantidade_dita: number | null;
+  /** O cartão como foi mostrado. */
+  dados: Pergunta;
+  estado: "aberta" | "resolvida";
+  desfecho: string | null;
+  expira_em: string;
+};
+
+export type PendenciaNova = Pick<Pendencia, "tipo" | "chave" | "lancamento_id" | "quantidade_dita" | "dados">;
+
+export const VALIDADE_PENDENCIA_MS = 24 * 60 * 60 * 1000;
+export const PENDENCIA_SUBSTITUIDA = "Veio uma pergunta mais nova sobre isso.";
+
 /**
  * Estoque de UMA pessoa. Implementado pelo Supabase (repositorio-supabase.ts,
  * uma função no banco por operação) e em memória (testes e demonstração).
@@ -158,6 +180,22 @@ export interface RepositorioEstoque {
   /** null se não existe. Lança ErroNomeRepetido se o nome já é de outro produto ativo. */
   atualizarProduto(id: string, campos: CamposProduto): Promise<Produto | null>;
   atualizarPeca(id: string, campos: CamposPeca): Promise<Peca | null>;
+
+  /** Fecha as abertas de mesma chave e cria as novas, na ordem dada. */
+  criarPendencias(novas: readonly PendenciaNova[]): Promise<Pendencia[]>;
+  pendencia(id: string): Promise<Pendencia | null>;
+  /** Abertas e ainda não vencidas. */
+  pendenciasAbertas(): Promise<Pendencia[]>;
+  /** Todas as da venda, inclusive as resolvidas. */
+  pendenciasDaVenda(lancamentoId: string): Promise<Pendencia[]>;
+  /** Só fecha se está aberta e não venceu; false = outra resposta chegou antes. */
+  fecharPendencia(id: string, desfecho: string): Promise<boolean>;
+  /** Troca o texto de uma já fechada por quem a fechou. */
+  concluirPendencia(id: string, desfecho: string): Promise<void>;
+  /** A ação falhou depois de fechar: volta a valer. */
+  reabrirPendencia(id: string): Promise<void>;
+  /** A venda foi trocada por outro lançamento: as pendências vão junto. */
+  moverPendencias(de: string, para: string): Promise<void>;
 }
 
 export class ErroEstoque extends Error {

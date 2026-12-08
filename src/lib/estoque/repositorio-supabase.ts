@@ -7,13 +7,17 @@ import {
   type ItemVenda,
   type Movimento,
   type Peca,
+  type Pendencia,
   type Produto,
   type ProdutoComPecas,
   type RepositorioEstoque,
+  PENDENCIA_SUBSTITUIDA,
+  VALIDADE_PENDENCIA_MS,
 } from "./tipos";
 
 const COLUNAS_PRODUTO = "id, nome, nome_normalizado, preco_centavos, custo_centavos, arquivado_em, criado_em";
 const COLUNAS_PECA = "id, produto_id, tamanho, cor, preco_centavos, contagem, estoque_minimo, conferir";
+const COLUNAS_PENDENCIA = "id, tipo, chave, lancamento_id, quantidade_dita, dados, estado, desfecho, expira_em";
 const COLUNAS_MOVIMENTO = "id, peca_id, tipo, quantidade, contado, lancamento_id, observacao, criado_em";
 /** Ids por consulta: uma lista enorme não cabe na URL. */
 const MAX_PECAS_NO_HISTORICO = 100;
@@ -35,6 +39,10 @@ export function criarRepositorioEstoqueSupabase(supabase: SupabaseClient, userId
     if (error) falha(acao, error);
     return data as T;
   }
+
+  const pendencias = () => supabase.from("pendencias_estoque");
+  const agora = () => new Date().toISOString();
+  const resolver = (desfecho: string) => ({ estado: "resolvida", desfecho, resolvida_em: agora() });
 
   type Venda = { lancamento: LancamentoSalvo; efeitos: EfeitoPeca[] } | null;
 
@@ -96,6 +104,87 @@ export function criarRepositorioEstoqueSupabase(supabase: SupabaseClient, userId
         .maybeSingle();
       if (error) falha("salvar a peça", error);
       return (data ?? null) as Peca | null;
+    },
+
+    async criarPendencias(novas) {
+      if (novas.length === 0) return [];
+      const antigas = await pendencias()
+        .update(resolver(PENDENCIA_SUBSTITUIDA))
+        .eq("user_id", userId)
+        .eq("estado", "aberta")
+        .in("chave", novas.map((n) => n.chave));
+      if (antigas.error) falha("guardar as perguntas", antigas.error);
+      const expira_em = new Date(Date.now() + VALIDADE_PENDENCIA_MS).toISOString();
+      const criadas: Pendencia[] = [];
+      // Uma por vez: a resposta precisa vir na ordem das perguntas.
+      for (const n of novas) {
+        const { data, error } = await pendencias()
+          .insert({ ...n, user_id: userId, expira_em })
+          .select(COLUNAS_PENDENCIA)
+          .single();
+        if (error) falha("guardar a pergunta", error);
+        criadas.push(data as Pendencia);
+      }
+      return criadas;
+    },
+
+    async pendencia(id) {
+      const { data, error } = await pendencias().select(COLUNAS_PENDENCIA).eq("id", id).eq("user_id", userId).maybeSingle();
+      if (error) falha("ler a pergunta", error);
+      return (data ?? null) as Pendencia | null;
+    },
+
+    async pendenciasAbertas() {
+      const { data, error } = await pendencias()
+        .select(COLUNAS_PENDENCIA)
+        .eq("user_id", userId)
+        .eq("estado", "aberta")
+        .gt("expira_em", agora())
+        .order("criada_em", { ascending: false })
+        .limit(50);
+      if (error) falha("ler as perguntas abertas", error);
+      return (data ?? []) as Pendencia[];
+    },
+
+    async pendenciasDaVenda(lancamentoId) {
+      const { data, error } = await pendencias()
+        .select(COLUNAS_PENDENCIA)
+        .eq("user_id", userId)
+        .eq("lancamento_id", lancamentoId)
+        .limit(100);
+      if (error) falha("ler as perguntas da venda", error);
+      return (data ?? []) as Pendencia[];
+    },
+
+    async fecharPendencia(id, desfecho) {
+      // O filtro por estado faz o banco aceitar só a primeira resposta.
+      const { data, error } = await pendencias()
+        .update(resolver(desfecho))
+        .eq("id", id)
+        .eq("user_id", userId)
+        .eq("estado", "aberta")
+        .gt("expira_em", agora())
+        .select("id");
+      if (error) falha("fechar a pergunta", error);
+      return Boolean(data?.length);
+    },
+
+    async concluirPendencia(id, desfecho) {
+      const { error } = await pendencias().update({ desfecho }).eq("id", id).eq("user_id", userId);
+      if (error) falha("fechar a pergunta", error);
+    },
+
+    async reabrirPendencia(id) {
+      const { error } = await pendencias()
+        .update({ estado: "aberta", desfecho: null, resolvida_em: null })
+        .eq("id", id)
+        .eq("user_id", userId);
+      if (error) falha("reabrir a pergunta", error);
+    },
+
+    async moverPendencias(de, para) {
+      const { error } = await pendencias().update({ lancamento_id: para }).eq("user_id", userId).eq("lancamento_id", de);
+      if (error) falha("mover as perguntas", error);
     },
   };
 }

@@ -266,14 +266,14 @@ export const responderPergunta = (
     }),
   );
 
-/** A pessoa respondeu a contagem escrevendo ou falando: os botões daquela peça se fecham. */
-export const marcarContadas = (contadas: readonly { pecaId: string; contagem: number }[]) =>
+/** O servidor encerrou estas perguntas (resposta por texto/voz ou outro assunto): os botões saem. */
+export const encerrarPerguntas = (pendencias: readonly { id: string; desfecho: string }[]) =>
   atualizarConversa((atual) =>
     atual.map((m) => {
       if (m.autor !== "meiva" || m.tipo !== "resposta" || !m.estoque) return m;
       const perguntas = m.estoque.perguntas.map((p) => {
-        const c = p.tipo === "contagem" ? contadas.find((x) => x.pecaId === p.pecaId) : undefined;
-        return p.tipo === "contagem" && c ? { ...p, resposta: c.contagem } : p;
+        const fim = p.resposta === null ? pendencias.find((x) => x.id === p.id) : undefined;
+        return fim ? { ...p, resposta: fim.desfecho } : p;
       });
       return { ...m, estoque: { ...m.estoque, perguntas } };
     }),

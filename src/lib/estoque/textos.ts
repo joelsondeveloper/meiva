@@ -10,20 +10,23 @@ import type { ItemParecido, PrecoDiferente, PrecoUsado } from "./venda";
 
 export type Eco = { lancamentoId: string | null; texto: string };
 
-export type Pergunta =
-  | { tipo: "contagem"; id: string; pecaId: string; nome: string; texto: string; resposta: null | "depois" | number }
+/**
+ * Pergunta com botões. `id` é o da pendência no servidor; `resposta` é o
+ * desfecho (null = ainda aberta), e com ele o cartão fica sem botões.
+ */
+export type Pergunta = { id: string; chave: string; texto: string; resposta: string | null } & (
+  | { tipo: "contagem"; pecaId: string; nome: string }
   | {
       tipo: "preco";
-      id: string;
       produtoId: string;
       pecaId: string | null;
+      precoAtual: number;
       precoNovo: number;
-      texto: string;
-      resposta: null | "atualizado" | "so_desta_vez";
+      lancamentoId: string;
+      quantidadeDita: number;
     }
   | {
       tipo: "parecido";
-      id: string;
       lancamentoId: string;
       falado: string;
       tamanho: string | null;
@@ -31,9 +34,9 @@ export type Pergunta =
       quantidade: number;
       precoUnit: number;
       candidato: { id: string; nome: string };
-      texto: string;
-      resposta: null | "mesmo" | "novo";
-    };
+      quantidadeDita: number;
+    }
+);
 
 export type RespostaEstoque = { ecos: Eco[]; perguntas: Pergunta[] };
 
@@ -94,6 +97,7 @@ export function perguntaDeContagem(e: EfeitoPeca): Pergunta | null {
   return {
     tipo: "contagem",
     id: `contagem-${e.peca_id}`,
+    chave: `contagem-${e.peca_id}`,
     pecaId: e.peca_id,
     nome,
     texto: `Você tinha ${Math.max(e.antes ?? 0, 0)} ${nome} e vendeu ${-e.quantidade}. Quantas tem agora?`,
@@ -101,10 +105,14 @@ export function perguntaDeContagem(e: EfeitoPeca): Pergunta | null {
   };
 }
 
-export function perguntaDePreco(p: PrecoDiferente): Pergunta {
+export function perguntaDePreco(p: PrecoDiferente, lancamentoId: string, quantidadeDita: number): Pergunta {
   return {
     tipo: "preco",
     id: `preco-${p.peca_id ?? p.produto_id}`,
+    chave: `preco-${p.peca_id ?? p.produto_id}`,
+    precoAtual: p.atual,
+    lancamentoId,
+    quantidadeDita,
     produtoId: p.produto_id,
     pecaId: p.peca_id,
     precoNovo: p.novo,
@@ -113,10 +121,12 @@ export function perguntaDePreco(p: PrecoDiferente): Pergunta {
   };
 }
 
-export function perguntaDeParecido(p: ItemParecido, lancamentoId: string, indice: number): Pergunta {
+export function perguntaDeParecido(p: ItemParecido, lancamentoId: string, indice: number, quantidadeDita: number): Pergunta {
   return {
     tipo: "parecido",
     id: `parecido-${lancamentoId}-${indice}`,
+    chave: `parecido-${lancamentoId}-${indice}`,
+    quantidadeDita,
     lancamentoId,
     falado: p.falado,
     tamanho: p.tamanho,

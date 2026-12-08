@@ -1,5 +1,5 @@
-import { chamarApi } from "@/lib/chat/api";
-import type { Eco, RespostaEstoque } from "./textos";
+import { chamarApi, ErroApi } from "@/lib/chat/api";
+import type { Eco, Pergunta, RespostaEstoque } from "./textos";
 import type { CamposPeca } from "./tipos";
 
 /** Chamadas do navegador para produtos e estoque. Usado só em componentes "use client". */
@@ -27,12 +27,22 @@ export const adicionarProduto = (campos: { nome: string; preco_centavos: number 
 export const adicionarPeca = (produtoId: string, campos: { tamanho: string | null; cor: string | null }) =>
   enviar<unknown>(`/api/produtos/${produtoId}/pecas`, "POST", campos);
 
-export const vincularVenda = (corpo: {
-  lancamentoId: string;
-  produtoId: string | null;
-  nome: string;
-  tamanho: string | null;
-  cor: string | null;
-  quantidade: number;
-  precoUnit: number;
-}) => enviar<RespostaEstoque>("/api/estoque/vincular", "POST", corpo);
+/**
+ * Botão de uma pergunta no chat. O servidor recusa pergunta encerrada ou
+ * desatualizada; nesse caso vem só o desfecho para mostrar.
+ */
+export async function responderPendencia(
+  id: string,
+  corpo: { acao: string; contagem?: number },
+): Promise<{ aplicada: boolean; desfecho: string; ecos: Eco[]; perguntas: Pergunta[] }> {
+  try {
+    const r = await enviar<{ desfecho: string } & RespostaEstoque>(`/api/pendencias/${id}`, "POST", corpo);
+    return { aplicada: true, ...r };
+  } catch (e) {
+    if (e instanceof ErroApi && e.status === 409) {
+      const desfecho = (e.corpo as { desfecho?: unknown } | null)?.desfecho;
+      if (typeof desfecho === "string") return { aplicada: false, desfecho, ecos: [], perguntas: [] };
+    }
+    throw e;
+  }
+}

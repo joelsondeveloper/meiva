@@ -42,6 +42,7 @@ describe("definições", () => {
       "parar_sugestoes",
       "registrar_entrada_estoque",
       "registrar_lancamentos",
+      "resolver_pendencia",
       "responder_sugestao",
       "sugerir_habilidade",
       "vincular_produto",

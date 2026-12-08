@@ -29,7 +29,7 @@ export function itensCorrigidos(antigos: readonly ItemVenda[], valor: number): I
   }));
 }
 
-const conteudo = (l: LancamentoSalvo, campos: CamposCorrecao = {}): Lancamento => ({
+export const conteudo = (l: LancamentoSalvo, campos: CamposCorrecao = {}): Lancamento => ({
   tipo: l.tipo,
   natureza: l.natureza,
   valor_centavos: l.valor_centavos,

@@ -110,6 +110,7 @@ export async function POST(request: Request): Promise<Response> {
       respondidas: saida.respondidas ?? [],
       estoque: saida.estoque,
       ...(saida.contadas?.length ? { contadas: saida.contadas } : {}),
+      ...(saida.pendencias?.length ? { pendencias: saida.pendencias } : {}),
       marcos,
     };
     return Response.json(body);

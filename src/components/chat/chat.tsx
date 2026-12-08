@@ -37,7 +37,7 @@ import {
   historicoParaApi,
   lerConversa,
   limparConversa,
-  marcarContadas,
+  encerrarPerguntas,
   marcarDesfeito,
   marcarSugestoesRespondidas,
   novoId,
@@ -56,7 +56,7 @@ import { PERFIL_NOVO } from "@/lib/habilidades/tipos";
 import { formatarCentavos } from "@/lib/formatacao";
 import type { Correcao } from "@/lib/lancamentos/acoes";
 import type { ResumoCaixa } from "@/lib/lancamentos/saldo";
-import { informarContagemDaPeca, salvarPeca, salvarProduto, vincularVenda } from "@/lib/estoque/cliente";
+import { responderPendencia } from "@/lib/estoque/cliente";
 import type { LancamentoSalvo } from "@/lib/lancamentos/tipos";
 import { AvisoDesfazer, type Aviso } from "./aviso-desfazer";
 import { BoasVindas } from "./boas-vindas";
@@ -265,41 +265,11 @@ export function Chat() {
     const p = m.estoque?.perguntas.find((x) => x.id === perguntaId);
     if (!p || p.resposta !== null) return;
 
-    if (p.tipo === "contagem") {
-      if (t.acao !== "informar") {
-        responderPergunta(mensagemId, perguntaId, "depois");
-        anotarNota(`Pela tela, a pessoa deixou para contar ${p.nome} depois.`);
-        return;
-      }
-      const { eco } = await informarContagemDaPeca(p.pecaId, t.contagem);
-      responderPergunta(mensagemId, perguntaId, t.contagem, eco ? { ecos: [{ lancamentoId: null, texto: eco }] } : {});
-      anotarNota(`Pela tela, a pessoa informou que tem ${t.contagem} ${p.nome}. A contagem já foi salva.`);
-    } else if (p.tipo === "preco") {
-      if (t.acao === "atualizar") {
-        const campos = { preco_centavos: p.precoNovo };
-        await (p.pecaId ? salvarPeca(p.pecaId, campos) : salvarProduto(p.produtoId, campos));
-      }
-      responderPergunta(mensagemId, perguntaId, t.acao === "atualizar" ? "atualizado" : "so_desta_vez");
-      anotarNota(
-        t.acao === "atualizar"
-          ? `Pela tela, a pessoa atualizou o preço guardado para ${formatarCentavos(p.precoNovo)}.`
-          : "Pela tela, a pessoa manteve o preço guardado (o valor diferente foi só desta vez).",
-      );
-    } else {
-      const mesmo = t.acao === "mesmo";
-      const feito = await vincularVenda({
-        lancamentoId: p.lancamentoId,
-        produtoId: mesmo ? p.candidato.id : null,
-        nome: mesmo ? p.candidato.nome : p.falado,
-        tamanho: p.tamanho,
-        cor: p.cor,
-        quantidade: p.quantidade,
-        precoUnit: p.precoUnit,
-      });
-      responderPergunta(mensagemId, perguntaId, mesmo ? "mesmo" : "novo", feito);
-      anotarNota(`Pela tela, a pessoa disse que “${p.falado}” ${mesmo ? `é ${p.candidato.nome}` : "é outro produto"}. A venda já foi ligada.`);
-      void recarregarResumo();
-    }
+    // Toda ação passa pela pendência no servidor, que recusa o que já foi resolvido ou mudou.
+    const r = await responderPendencia(p.id, t.acao === "informar" ? { acao: t.acao, contagem: t.contagem } : { acao: t.acao });
+    responderPergunta(mensagemId, perguntaId, r.desfecho, r);
+    anotarNota(`Pela tela, na pergunta “${p.texto}”: ${r.desfecho}`);
+    if (r.aplicada) void recarregarResumo();
   }
 
   /** Ligar/Desligar no cartão de funções ("o que mais você faz?"). */
@@ -388,7 +358,7 @@ export function Chat() {
         ...(res.cartao ? { cartao: res.cartao } : {}),
         ...(res.estoque && (res.estoque.ecos.length || res.estoque.perguntas.length) ? { estoque: res.estoque } : {}),
       });
-      if (res.contadas?.length) marcarContadas(res.contadas);
+      if (res.pendencias?.length) encerrarPerguntas(res.pendencias);
       for (const r of res.respondidas ?? []) marcarSugestoesRespondidas(r.habilidade, r.aceitou);
       if (res.habilidadesMudaram) router.refresh();
       // Boas-vindas em andamento ou função ligada/desligada: perfil de novo. Senão, só os marcos.

@@ -131,6 +131,8 @@ export type RespostaInterpret = {
   estoque?: RespostaEstoque;
   /** Peças cuja quantidade a pessoa informou nesta mensagem. */
   contadas?: { pecaId: string; contagem: number }[];
+  /** Perguntas de estoque encerradas por esta mensagem. */
+  pendencias?: { id: string; desfecho: string }[];
   /** Marcos de uso depois desta mensagem (null = não deu para ler). */
   marcos?: Marcos | null;
 };

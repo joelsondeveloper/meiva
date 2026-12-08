@@ -25,6 +25,8 @@ export class ErroApi extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /** O corpo da resposta de erro, quando veio em JSON. */
+    readonly corpo?: unknown,
   ) {
     super(message);
     this.name = "ErroApi";
@@ -71,7 +73,7 @@ export async function chamarApi<T>(url: string, init?: RequestInit): Promise<T> 
 
   const corpo: unknown = await res.json().catch(() => null);
   if (!res.ok || corpo === null) {
-    throw new ErroApi(mensagemDeErro(res.status, corpo), res.status);
+    throw new ErroApi(mensagemDeErro(res.status, corpo), res.status, corpo);
   }
   return corpo as T;
 }

@@ -2,8 +2,10 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { POST as contagem } from "@/app/api/pecas/[id]/contagem/route";
 import { PATCH as produto } from "@/app/api/produtos/[id]/route";
 import { POST as novoProduto } from "@/app/api/produtos/route";
-import { POST as vincular } from "@/app/api/estoque/vincular/route";
+import { POST as responder } from "@/app/api/pendencias/[id]/route";
 import { POST as desfazer } from "@/app/api/lancamentos/[id]/desfazer/route";
+import { abrirPerguntas } from "@/lib/estoque/pendencias";
+import { perguntaDeParecido } from "@/lib/estoque/textos";
 import { criarServicoHabilidades } from "@/lib/habilidades/servico";
 import { estoqueDe, habilidadesDe, reiniciarSessao, repoDe, sessaoFalsa, USUARIO_A, USUARIO_B } from "./helpers/sessao";
 
@@ -53,26 +55,52 @@ describe("rotas de produtos e estoque", () => {
     expect((await estoqueDe(USUARIO_A).listar())[0].arquivado_em).not.toBeNull();
   });
 
-  test("dois pedidos ao mesmo tempo para ligar o mesmo item baixam o estoque uma vez só", async () => {
+  async function perguntaAberta() {
     const { produto_id } = await blusa();
     const [venda] = await repoDe(USUARIO_A).inserir([
       { tipo: "entrada", natureza: "venda", valor_centavos: 4500, descricao: "blusinha", forma_pagamento: "pix", pessoa: null, data: "2026-03-10" },
     ]);
-    const corpo = { lancamentoId: venda.id, produtoId: produto_id, nome: "Blusa", tamanho: "M", cor: null, quantidade: 1, precoUnit: 4500 };
-    const respostas = await Promise.all([vincular(req(corpo)), vincular(req(corpo))]);
+    const parecido = {
+      falado: "Blusinha",
+      tamanho: "M",
+      cor: null,
+      quantidade: 1,
+      preco_unit_centavos: 4500,
+      candidato: { id: produto_id, nome: "Blusa" },
+    };
+    const [pergunta] = await abrirPerguntas(estoqueDe(USUARIO_A), [perguntaDeParecido(parecido, venda.id, 0, 1)]);
+    return { pergunta, venda };
+  }
+
+  test("dois toques ao mesmo tempo baixam o estoque uma vez só", async () => {
+    const { pergunta, venda } = await perguntaAberta();
+    const toque = () => responder(req({ acao: "mesmo" }), com(pergunta.id));
+    const respostas = await Promise.all([toque(), toque()]);
     expect(respostas.map((r) => r.status).sort()).toEqual([200, 409]);
     expect((await estoqueDe(USUARIO_A).listar())[0].pecas[0].contagem).toBe(4);
     expect(await estoqueDe(USUARIO_A).itensDe([venda.id])).toHaveLength(1);
   });
 
-  test("ligar venda ao produto parecido só uma vez; anular devolve com eco", async () => {
-    const { produto_id } = await blusa();
-    const [venda] = await repoDe(USUARIO_A).inserir([
-      { tipo: "entrada", natureza: "venda", valor_centavos: 4500, descricao: "blusinha", forma_pagamento: "pix", pessoa: null, data: "2026-03-10" },
-    ]);
-    const corpo = { lancamentoId: venda.id, produtoId: produto_id, nome: "Blusa", tamanho: "M", cor: null, quantidade: 1, precoUnit: 4500 };
-    expect((await vincular(req(corpo))).status).toBe(200);
-    expect((await vincular(req(corpo))).status).toBe(409);
+  test("outra conta não responde; ação de outro tipo é 400", async () => {
+    const { pergunta } = await perguntaAberta();
+    expect((await responder(req({ acao: "atualizar" }), com(pergunta.id))).status).toBe(400);
+    await ligar(USUARIO_B);
+    sessaoFalsa.userId = USUARIO_B;
+    expect((await responder(req({ acao: "mesmo" }), com(pergunta.id))).status).toBe(404);
+  });
+
+  test("venda anulada: o botão recusa e não mexe nas peças", async () => {
+    const { pergunta, venda } = await perguntaAberta();
+    await desfazer(req({}), com(venda.id));
+    const r = await responder(req({ acao: "mesmo" }), com(pergunta.id));
+    expect(r.status).toBe(409);
+    expect((await r.json()).desfecho).toMatch(/Não mudei nada/);
+    expect((await estoqueDe(USUARIO_A).listar())[0].pecas[0].contagem).toBe(5);
+  });
+
+  test("responder pela pendência e anular devolve com eco", async () => {
+    const { pergunta, venda } = await perguntaAberta();
+    expect((await responder(req({ acao: "mesmo" }), com(pergunta.id))).status).toBe(200);
     const r = await (await desfazer(req({}), com(venda.id))).json();
     expect(r.pecas).toEqual(["Devolvi 1 Blusa M, ficam 5"]);
     expect(r.lancamento.itens).toBe("1 Blusa M");
