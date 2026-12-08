@@ -25,20 +25,27 @@ beforeEach(() => {
 describe("definições", () => {
   test("todas as ferramentas têm JSON Schema de objeto", () => {
     expect(DEFINICOES_FERRAMENTAS.map((d) => d.function.name).sort()).toEqual([
+      "arquivar_produto",
+      "atualizar_produto",
       "buscar_devedores",
+      "consultar_estoque",
       "consultar_movimentacoes",
       "consultar_resumo",
       "corrigir_lancamento",
       "desfazer_lancamento",
       "desligar_habilidade",
+      "informar_contagem",
       "ligar_habilidade",
       "listar_ultimos",
       "mostrar_habilidades",
       "onde_apagar_dados",
       "parar_sugestoes",
+      "registrar_entrada_estoque",
       "registrar_lancamentos",
+      "resolver_pendencia",
       "responder_sugestao",
       "sugerir_habilidade",
+      "vincular_produto",
       "voltar_sugestoes",
     ]);
     for (const d of DEFINICOES_FERRAMENTAS) expect(d.function.parameters).toMatchObject({ type: "object" });

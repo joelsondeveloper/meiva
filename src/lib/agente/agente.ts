@@ -9,6 +9,9 @@ import type { Cartao } from "@/lib/habilidades/cartao";
 import type { IdHabilidade } from "@/lib/habilidades/catalogo";
 import type { ServicoHabilidades } from "@/lib/habilidades/servico";
 import type { Perfil } from "@/lib/habilidades/tipos";
+import type { RespostaEstoque } from "@/lib/estoque/textos";
+import type { Pendencia, RepositorioEstoque } from "@/lib/estoque/tipos";
+import { abertas, desfechoDe, encerrarDaConversa } from "@/lib/estoque/pendencias";
 
 /**
  * Agente com function calling: a IA conversa e chama as ferramentas de
@@ -46,6 +49,8 @@ export type EntradaAgente = {
    * ferramentas de sugerir/ligar). Sem ele, o agente só cuida do caixa.
    */
   habilidades?: ServicoHabilidades;
+  /** Produtos e estoque da conta logada (só usado com a função ligada). */
+  estoque?: RepositorioEstoque;
 };
 
 export type SaidaAgente = {
@@ -59,6 +64,12 @@ export type SaidaAgente = {
   habilidadesMudaram?: boolean;
   /** Sugestões respondidas em texto/voz nesta mensagem (a tela marca o cartão). */
   respondidas?: { habilidade: IdHabilidade; aceitou: boolean }[];
+  /** Ecos do comprovante e perguntas com botões, de produtos e estoque. */
+  estoque?: RespostaEstoque;
+  /** Peças cuja quantidade a pessoa informou nesta mensagem. */
+  contadas?: { pecaId: string; contagem: number }[];
+  /** Perguntas de estoque que esta mensagem encerrou (a tela tira os botões). */
+  pendencias?: { id: string; desfecho: string }[];
 };
 
 /**
@@ -79,6 +90,14 @@ export class ErroAgente extends Error {
 
 const RESPOSTA_SEM_TEXTO =
   "Não consegui concluir agora. Pode repetir o que aconteceu no caixa com o valor e a forma de pagamento?";
+
+/** As perguntas que estavam na tela, para a IA responder pela ferramenta. */
+export function mensagemDePendencias(lista: readonly Pendencia[]): string {
+  return [
+    "Perguntas abertas na tela (se a pessoa responder a uma, chame resolver_pendencia):",
+    ...lista.map((p) => `- pendencia_id ${p.id} (${p.tipo}): ${p.dados.texto}`),
+  ].join("\n");
+}
 
 /** Contexto que muda a cada requisição (o SYSTEM_PROMPT_AGENTE fica fixo, bom para cache). */
 export function mensagemDeContexto(
@@ -126,25 +145,50 @@ async function loop(
   const habilidades: ContextoHabilidades | undefined = entrada.habilidades
     ? { servico: entrada.habilidades, resposta: { sugeriu: false } }
     : undefined;
-  const ctx = { repo: entrada.repositorio, hoje, habilidades };
+  const ctx = { repo: entrada.repositorio, hoje, habilidades, estoque: entrada.estoque };
   const estadoHabilidades = entrada.habilidades ? await entrada.habilidades.contextoParaAgente() : undefined;
   let cartao: Cartao | null = null;
   let habilidadesMudaram = false;
   const respondidas: NonNullable<SaidaAgente["respondidas"]> = [];
 
+  // O que já estava aberto antes desta mensagem: respondido ou encerrado até o fim dela.
+  const deEstoque = entrada.estoque && (await entrada.habilidades?.ligada("produtos")) ? entrada.estoque : null;
+  const antes = deEstoque ? await abertas(deEstoque) : [];
+  const pendencias = new Map<string, string>();
+  const estoque: RespostaEstoque = { ecos: [], perguntas: [] };
+  const contadas: NonNullable<SaidaAgente["contadas"]> = [];
+
   const mensagens: Mensagem[] = [
     { role: "system", content: SYSTEM_PROMPT_AGENTE },
-    { role: "system", content: mensagemDeContexto(hoje, estadoHabilidades) },
+    {
+      role: "system",
+      content: [mensagemDeContexto(hoje, estadoHabilidades), ...(antes.length ? ["", mensagemDePendencias(antes)] : [])].join("\n"),
+    },
     ...entrada.mensagens.slice(-MAX_MENSAGENS).map((m) => ({ role: m.role, content: m.content })),
   ];
 
+  async function encerrar(resposta: string): Promise<SaidaAgente> {
+    if (deEstoque) {
+      for (const f of await encerrarDaConversa(deEstoque, antes)) pendencias.set(f.id, f.desfecho);
+      // Pergunta criada e já respondida na mesma mensagem: nasce sem botões.
+      for (const [i, p] of estoque.perguntas.entries()) {
+        const atual = await deEstoque.pendencia(p.id).catch(() => null);
+        if (atual?.estado === "resolvida") estoque.perguntas[i] = { ...p, resposta: desfechoDe(atual) };
+      }
+    }
+    return saida(resposta);
+  }
+
   const saida = (resposta: string): SaidaAgente => ({
+    ...(pendencias.size ? { pendencias: [...pendencias].map(([id, desfecho]) => ({ id, desfecho })) } : {}),
     resposta,
     lancamentosCriados: [...criados.values()],
     chamadas,
     cartao,
     habilidadesMudaram,
     respondidas,
+    estoque,
+    contadas,
   });
 
   for (let iteracao = 1; iteracao <= MAX_ITERACOES; iteracao++) {
@@ -162,11 +206,11 @@ async function loop(
 
     const resposta = await client.chat.completions.create(params);
     const msg = resposta.choices[0]?.message;
-    if (!msg) return saida(RESPOSTA_SEM_TEXTO);
+    if (!msg) return encerrar(RESPOSTA_SEM_TEXTO);
 
     const toolCalls = (msg.tool_calls ?? []).filter((c) => c.type === "function");
     if (toolCalls.length === 0 || ultima) {
-      return saida(msg.content?.trim() || RESPOSTA_SEM_TEXTO);
+      return encerrar(msg.content?.trim() || RESPOSTA_SEM_TEXTO);
     }
 
     // Devolve a mensagem inteira (alguns provedores mandam `reasoning` junto e precisam dele de volta).
@@ -179,17 +223,31 @@ async function loop(
 
       for (const l of efeitos.criados ?? []) criados.set(l.id, l);
       if (efeitos.anulado) criados.delete(efeitos.anulado.id);
-      if (efeitos.corrigido && criados.has(efeitos.corrigido.id)) {
-        criados.set(efeitos.corrigido.id, efeitos.corrigido);
+      if (efeitos.corrigido) {
+        // Venda com peças: a correção cria outro no lugar do antigo.
+        const antes = efeitos.substituiu ?? efeitos.corrigido.id;
+        if (criados.delete(antes)) criados.set(efeitos.corrigido.id, efeitos.corrigido);
+      }
+      if (efeitos.estoque) {
+        estoque.ecos.push(...efeitos.estoque.ecos);
+        // A mesma pergunta (mesma peça) fica uma vez só, com os números mais novos.
+        for (const p of efeitos.estoque.perguntas) {
+          estoque.perguntas = [...estoque.perguntas.filter((x) => x.chave !== p.chave), p];
+        }
+      }
+      if (efeitos.contadas) {
+        contadas.push(...efeitos.contadas);
+        estoque.perguntas = estoque.perguntas.filter((p) => p.tipo !== "contagem" || !efeitos.contadas!.some((c) => c.pecaId === p.pecaId));
       }
       // Um cartão por resposta. O link do extrato é o menos importante: não tira uma sugestão nem a lista de funções.
       if (efeitos.cartao && (cartao === null || efeitos.cartao.tipo !== "link")) cartao = efeitos.cartao;
       if (efeitos.habilidadesMudaram) habilidadesMudaram = true;
       if (efeitos.respondida) respondidas.push(efeitos.respondida);
+      for (const f of efeitos.pendencias ?? []) pendencias.set(f.id, f.desfecho);
 
       mensagens.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(resultado) });
     }
   }
 
-  return saida(RESPOSTA_SEM_TEXTO);
+  return encerrar(RESPOSTA_SEM_TEXTO);
 }

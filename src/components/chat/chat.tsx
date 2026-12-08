@@ -37,9 +37,11 @@ import {
   historicoParaApi,
   lerConversa,
   limparConversa,
+  encerrarPerguntas,
   marcarDesfeito,
   marcarSugestoesRespondidas,
   novoId,
+  responderPergunta,
 } from "@/lib/chat/conversa";
 import {
   lerRespostaFiado,
@@ -54,6 +56,7 @@ import { PERFIL_NOVO } from "@/lib/habilidades/tipos";
 import { formatarCentavos } from "@/lib/formatacao";
 import type { Correcao } from "@/lib/lancamentos/acoes";
 import type { ResumoCaixa } from "@/lib/lancamentos/saldo";
+import { responderPendencia } from "@/lib/estoque/cliente";
 import type { LancamentoSalvo } from "@/lib/lancamentos/tipos";
 import { AvisoDesfazer, type Aviso } from "./aviso-desfazer";
 import { BoasVindas } from "./boas-vindas";
@@ -63,6 +66,7 @@ import { ExtratoHoje } from "./extrato-hoje";
 import { FolhaAcoes } from "./folha-acoes";
 import { juntarAoCampo } from "@/lib/chat/audio";
 import { BolhaAnotando, BolhaMensagem } from "./mensagens";
+import type { Toque } from "./perguntas";
 import { AvisoAcimaDoCampo, BotaoDoCampo, StatusNoCampo, acaoDoBotao, useGravador } from "./microfone";
 import { PainelCaixa } from "./painel-caixa";
 
@@ -231,16 +235,19 @@ export function Chat() {
     const m = mensagens.find((x) => x.id === mensagemId);
     if (!m || m.autor !== "meiva" || m.tipo !== "resposta" || m.cartao?.tipo !== "sugestao") return;
     const h = habilidade(m.cartao.habilidade);
+    const base = h.depende_de ? habilidade(h.depende_de) : null;
+    const ligaBase = base !== null && !visao?.habilidades.find((x) => x.id === base.id)?.ligada;
+    const oQue = ligaBase ? `${h.nomeComArtigo} e ${base.nomeComArtigo}` : h.nomeComArtigo;
     try {
       setVisao(await responderSugestao(h.id, aceitou));
       atualizarCartao(mensagemId, (c) => ({ ...c, resposta: aceitou ? "aceitou" : "recusou" }) as typeof c);
-      anotarNota(aceitou ? `A pessoa tocou em "Sim, quero": ${h.nomeComArtigo} foram ligados.` : `A pessoa tocou em "Agora não" para ${h.nomeComArtigo}.`);
+      anotarNota(aceitou ? `A pessoa tocou em "Sim, quero": ${oQue} foram ligados.` : `A pessoa tocou em "Agora não" para ${h.nomeComArtigo}.`);
       adicionar({
         id: novoId(),
         autor: "meiva",
         tipo: "resposta",
         texto: aceitou
-          ? `Pronto, liguei ${h.nomeComArtigo}.${h.aba ? ` A aba ${h.aba.rotulo} já está na barra.` : ` Está ${h.ondeAparece}.`}`
+          ? `Pronto, liguei ${oQue}.${h.aba ? ` A aba ${h.aba.rotulo} já está na barra.` : ` Está ${h.ondeAparece}.`}`
           : "Tudo bem! Se precisar, é só me pedir.",
         lancamentos: [],
         desfeitos: [],
@@ -249,6 +256,20 @@ export function Chat() {
     } catch (err) {
       setAviso({ id: novoId(), texto: textoDoErro(err) });
     }
+  }
+
+  /** Botões das perguntas de produtos e estoque. Erro sobe para o cartão mostrar. */
+  async function responderDoEstoque(mensagemId: string, perguntaId: string, t: Toque) {
+    const m = mensagens.find((x) => x.id === mensagemId);
+    if (!m || m.autor !== "meiva" || m.tipo !== "resposta") return;
+    const p = m.estoque?.perguntas.find((x) => x.id === perguntaId);
+    if (!p || p.resposta !== null) return;
+
+    // Toda ação passa pela pendência no servidor, que recusa o que já foi resolvido ou mudou.
+    const r = await responderPendencia(p.id, t.acao === "informar" ? { acao: t.acao, contagem: t.contagem } : { acao: t.acao });
+    responderPergunta(mensagemId, perguntaId, r.desfecho, r);
+    anotarNota(`Pela tela, na pergunta “${p.texto}”: ${r.desfecho}`);
+    if (r.aplicada) void recarregarResumo();
   }
 
   /** Ligar/Desligar no cartão de funções ("o que mais você faz?"). */
@@ -335,7 +356,9 @@ export function Chat() {
         lancamentos: res.lancamentosCriados,
         desfeitos: [],
         ...(res.cartao ? { cartao: res.cartao } : {}),
+        ...(res.estoque && (res.estoque.ecos.length || res.estoque.perguntas.length) ? { estoque: res.estoque } : {}),
       });
+      if (res.pendencias?.length) encerrarPerguntas(res.pendencias);
       for (const r of res.respondidas ?? []) marcarSugestoesRespondidas(r.habilidade, r.aceitou);
       if (res.habilidadesMudaram) router.refresh();
       // Boas-vindas em andamento ou função ligada/desligada: perfil de novo. Senão, só os marcos.
@@ -370,7 +393,7 @@ export function Chat() {
     anotarNota(`Anulado pela tela: ${descrever(l)}. Não conta mais no caixa.`);
     setAviso({
       id: novoId(),
-      texto: "Lançamento anulado.",
+      texto: ["Lançamento anulado.", ...(res.pecas ?? [])].join(" "),
       onDesfazer: () => void restaurar(res.lancamento, { comAviso: false }),
     });
   }
@@ -382,7 +405,8 @@ export function Chat() {
       trocarNoDia(res.lancamento);
       mostrarResumo(res.resumo);
       anotarNota(`Restaurado pela tela: ${descrever(l)}. Voltou a contar no caixa.`);
-      setAviso(comAviso ? { id: novoId(), texto: "Lançamento restaurado. Voltou a contar no caixa." } : null);
+      const texto = ["Lançamento restaurado. Voltou a contar no caixa.", ...(res.pecas ?? [])].join(" ");
+      setAviso(comAviso ? { id: novoId(), texto } : null);
     } catch (err) {
       setAviso({ id: novoId(), texto: textoDoErro(err) });
     } finally {
@@ -536,6 +560,7 @@ export function Chat() {
                       caixaAgora={m.id === ultimoComprovanteId ? (resumo?.dia.saldo ?? null) : null}
                       onResponderSugestao={responderCartao}
                       onFuncoesMudaram={funcoesMudaram}
+                      onResponderPergunta={responderDoEstoque}
                     />
                   </li>
                 ))}

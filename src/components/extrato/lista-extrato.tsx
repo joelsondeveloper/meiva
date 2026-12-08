@@ -191,7 +191,7 @@ export function ListaDoExtrato({
     onSaldo(res.resumo.saldoAcumulado);
     setAviso({
       id: novoId(),
-      texto: "Lançamento anulado.",
+      texto: ["Lançamento anulado.", ...(res.pecas ?? [])].join(" "),
       onDesfazer: () => void restaurar(res.lancamento, false),
     });
   }
@@ -206,7 +206,7 @@ export function ListaDoExtrato({
         comAviso
           ? {
               id: novoId(),
-              texto: "Lançamento restaurado. Voltou a contar no caixa.",
+              texto: ["Lançamento restaurado. Voltou a contar no caixa.", ...(res.pecas ?? [])].join(" "),
             }
           : null,
       );

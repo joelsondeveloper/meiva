@@ -8,7 +8,14 @@ import type { IdHabilidade } from "./catalogo";
  *   * link: botão para uma tela do app com tudo já filtrado (ex.: o Extrato
  *     com "só o que saiu no Pix") ou para "Seus dados". Só endereços internos.
  */
-export type ItemCartao = { id: IdHabilidade; nome: string; frase: string; ligada: boolean };
+export type ItemCartao = {
+  id: IdHabilidade;
+  nome: string;
+  frase: string;
+  ligada: boolean;
+  /** "precisa de Produtos e preços". */
+  precisa?: string;
+};
 
 export type Cartao =
   | {

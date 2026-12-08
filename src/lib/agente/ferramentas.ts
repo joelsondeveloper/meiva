@@ -15,6 +15,34 @@ import { LINK_SEUS_DADOS, type Cartao } from "@/lib/habilidades/cartao";
 import { habilidade, habilidadesProntas, type IdHabilidade } from "@/lib/habilidades/catalogo";
 import type { ServicoHabilidades } from "@/lib/habilidades/servico";
 import { linkDoExtrato, MAX_BUSCA, periodoDoIntervalo } from "@/lib/extrato/filtros";
+import { semEstoqueNoBanco, type RepositorioEstoque } from "@/lib/estoque/tipos";
+import type { RespostaEstoque } from "@/lib/estoque/textos";
+import { fecharAbertas } from "@/lib/estoque/pendencias";
+import { ErroFerramenta } from "./erro-ferramenta";
+import {
+  arquivarProduto,
+  ArquivarArgs,
+  atualizarProduto,
+  AtualizarProdutoArgs,
+  consultarEstoque,
+  ConsultarEstoqueArgs,
+  ContagemArgs,
+  ecosDeDevolucao,
+  EntradaArgs,
+  funcoesDeProdutos,
+  informarContagem,
+  ItemVendaArgs,
+  planejar,
+  registrarEntrada,
+  resolverPendencia,
+  ResolverPendenciaArgs,
+  retornoDaVenda,
+  vincularProduto,
+  VincularArgs,
+  type PlanoOk,
+} from "./ferramentas-estoque";
+
+export { ErroFerramenta };
 
 /**
  * Ferramentas do agente. Cada uma tem um schema Zod para os argumentos e roda
@@ -34,6 +62,8 @@ export type ContextoFerramentas = {
    * modelos): as ferramentas de habilidade respondem que não estão disponíveis.
    */
   habilidades?: ContextoHabilidades;
+  /** Produtos e estoque da conta logada. Só usado com a função ligada. */
+  estoque?: RepositorioEstoque;
 };
 
 /** Estado de UMA resposta do agente (para "no máximo 1 sugestão por resposta"). */
@@ -53,22 +83,20 @@ export type Efeitos = {
   habilidadesMudaram?: boolean;
   /** A pessoa respondeu em texto/voz a uma sugestão (a tela marca o cartão). */
   respondida?: { habilidade: IdHabilidade; aceitou: boolean };
+  /** Ecos do comprovante e perguntas com botões, de produtos e estoque. */
+  estoque?: RespostaEstoque;
+  /** Peças cuja quantidade a pessoa informou (a tela marca a pergunta). */
+  contadas?: { pecaId: string; contagem: number }[];
+  /** Perguntas de estoque encerradas agora (a tela tira os botões). */
+  pendencias?: { id: string; desfecho: string }[];
+  /** A correção criou outro lançamento no lugar deste id (venda com peças). */
+  substituiu?: string;
 };
 
 export type ExecucaoFerramenta = {
   resultado: unknown;
   efeitos: Efeitos;
 };
-
-/** Erro de uso da ferramenta: vira `{ erro }` para a IA. */
-export class ErroFerramenta extends Error {
-  constructor(
-    message: string,
-    readonly extra?: Record<string, unknown>,
-  ) {
-    super(message);
-  }
-}
 
 const VALOR_MAXIMO = 100_000_000; // R$ 1.000.000,00 num lançamento só é quase certamente erro.
 
@@ -125,11 +153,12 @@ const LancamentoArgs = LancamentoBaseSchema.extend({
   /** Opcional: se vier, precisa bater com a natureza; se não vier, é deduzido dela. */
   tipo: TipoLancamento.optional(),
   natureza: Natureza,
-  valor_centavos: Valor,
+  valor_centavos: Valor.optional().describe("Total em centavos. Só omita numa venda com itens que têm preço guardado."),
   descricao: z.string().trim().min(1).max(120),
   forma_pagamento: FormaPagamento.optional(),
   pessoa: Pessoa.nullable().optional(),
   data: Data,
+  itens: z.array(ItemVendaArgs).max(20).optional().describe("Só em venda, com Produtos e preços ligado: o que foi vendido."),
 });
 
 export const RegistrarArgs = z.object({
@@ -138,17 +167,25 @@ export const RegistrarArgs = z.object({
 
 export async function registrarLancamentos(
   args: z.infer<typeof RegistrarArgs>,
-  { repo, hoje }: ContextoFerramentas,
+  ctx: ContextoFerramentas,
 ): Promise<ExecucaoFerramenta> {
+  const { repo, hoje } = ctx;
+  const comItens = args.lancamentos.some((a) => a.natureza === "venda" && a.itens?.length);
+  const produtos = comItens ? await funcoesDeProdutos(ctx) : null;
+  const planos: (PlanoOk | null)[] = [];
   const lista = await devedores(repo);
   const avisos: string[] = [];
   const prontos: Lancamento[] = [];
 
   for (const [i, a] of args.lancamentos.entries()) {
+    const plano = produtos && a.natureza === "venda" && a.itens?.length ? planejar(a.itens, a.valor_centavos ?? null, produtos.produtos) : null;
+    const valor = a.valor_centavos ?? plano?.valor_centavos;
+    if (!valor) throw new ErroFerramenta(`lancamentos[${i}]: falta o valor. Pergunte por quanto foi. Nada foi registrado.`);
+    planos.push(plano);
     const l: Lancamento = {
       tipo: a.tipo ?? TIPO_DA_NATUREZA[a.natureza],
       natureza: a.natureza,
-      valor_centavos: a.valor_centavos,
+      valor_centavos: valor,
       descricao: a.descricao,
       forma_pagamento: a.forma_pagamento ?? null,
       pessoa: a.pessoa ?? null,
@@ -180,10 +217,27 @@ export async function registrarLancamentos(
     prontos.push(l);
   }
 
-  const criados = await repo.inserir(prontos);
+  let criados: LancamentoSalvo[] | null = null;
+  let retorno: Awaited<ReturnType<typeof retornoDaVenda>> | null = null;
+  if (produtos) {
+    try {
+      // Tudo numa operação só: venda, peças e contagem.
+      const r = await produtos.estoque.registrarVendas(prontos.map((lancamento, i) => ({ lancamento, itens: planos[i]?.itens ?? [] })));
+      criados = r.criados;
+      retorno = await retornoDaVenda(
+        r.efeitos,
+        r.criados.flatMap((lancamento, i) => (planos[i] ? [{ lancamento, plano: planos[i] }] : [])),
+        produtos,
+      );
+    } catch (e) {
+      // Só quando nada foi gravado (banco sem a migração): a venda não se perde.
+      if (!semEstoqueNoBanco(e)) throw e;
+    }
+  }
+  criados ??= await repo.inserir(prontos);
   return {
-    resultado: { criados: criados.map(paraIA), ...(avisos.length ? { avisos } : {}) },
-    efeitos: { criados },
+    resultado: { criados: criados.map(paraIA), ...(avisos.length ? { avisos } : {}), ...retorno?.paraIA },
+    efeitos: { criados, ...(retorno ? { estoque: retorno.estoque } : {}) },
   };
 }
 
@@ -326,14 +380,27 @@ export const DesfazerArgs = z.object({ id: Id });
 
 export async function desfazerLancamento(
   args: z.infer<typeof DesfazerArgs>,
-  { repo }: ContextoFerramentas,
+  ctx: ContextoFerramentas,
 ): Promise<ExecucaoFerramenta> {
+  const { repo } = ctx;
   const atual = await repo.buscarPorId(args.id);
   if (!atual) throw new ErroFerramenta(`Lançamento ${args.id} não existe. Use listar_ultimos para achar o id.`);
   if (atual.anulado_em) throw new ErroFerramenta(`Lançamento ${args.id} já estava desfeito.`);
 
+  const produtos = atual.natureza === "venda" ? await funcoesDeProdutos(ctx) : null;
+  if (produtos?.contando && (await produtos.estoque.itensDe([args.id])).length) {
+    const r = await produtos.estoque.anularVenda(args.id);
+    if (!r) throw new ErroFerramenta(`Não consegui desfazer ${args.id}.`);
+    await fecharAbertas(produtos.estoque, (p) => p.lancamento_id === args.id, () => "a venda foi desfeita");
+    const ecos = ecosDeDevolucao(r.efeitos).map((e) => ({ ...e, lancamentoId: null }));
+    return {
+      resultado: { desfeito: paraIA(r.lancamento), pecas_devolvidas: ecos.map((e) => e.texto) },
+      efeitos: { anulado: r.lancamento, estoque: { ecos, perguntas: [] } },
+    };
+  }
   const anulado = await repo.anular(args.id);
   if (!anulado) throw new ErroFerramenta(`Não consegui desfazer ${args.id}.`);
+  if (produtos) await fecharAbertas(produtos.estoque, (p) => p.lancamento_id === args.id, () => "a venda foi desfeita");
   return { resultado: { desfeito: paraIA(anulado) }, efeitos: { anulado } };
 }
 
@@ -347,6 +414,7 @@ export const CorrigirArgs = z
     forma_pagamento: FormaPagamento.optional(),
     data: Data.optional(),
     pessoa: Pessoa.nullable().optional(),
+    itens: z.array(ItemVendaArgs).min(1).max(20).optional().describe("Venda com peças: a lista NOVA completa (ex.: 'eram 4, não 3')."),
   })
   .refine((a) => Object.keys(a).some((k) => k !== "id"), {
     message: "Informe pelo menos um campo para corrigir.",
@@ -354,9 +422,10 @@ export const CorrigirArgs = z
 
 export async function corrigirLancamento(
   args: z.infer<typeof CorrigirArgs>,
-  { repo, hoje }: ContextoFerramentas,
+  ctx: ContextoFerramentas,
 ): Promise<ExecucaoFerramenta> {
-  const { id, ...campos } = args;
+  const { repo, hoje } = ctx;
+  const { id, itens, ...campos } = args;
   const atual = await repo.buscarPorId(id);
   if (!atual) throw new ErroFerramenta(`Lançamento ${id} não existe. Use listar_ultimos para achar o id.`);
   if (atual.anulado_em) throw new ErroFerramenta(`Lançamento ${id} foi desfeito e não pode ser corrigido.`);
@@ -364,11 +433,37 @@ export async function corrigirLancamento(
   const problema = violacaoDeRegra({ ...atual, ...campos }, hoje);
   if (problema) throw new ErroFerramenta(`${problema} Nada foi alterado.`);
 
+  const produtos = atual.natureza === "venda" ? await funcoesDeProdutos(ctx) : null;
+  if (itens && produtos) {
+    const antigos = await produtos.estoque.itensDe([id]);
+    if (antigos.length) {
+      const plano = planejar(itens, campos.valor_centavos ?? null, produtos.produtos);
+      const { id: _id, created_at: _c, anulado_em: _a, ...base } = atual;
+      void [_id, _c, _a];
+      const r = await produtos.estoque.substituirVenda(
+        id,
+        { ...base, ...campos, valor_centavos: plano.valor_centavos },
+        plano.itens,
+      );
+      if (!r) throw new ErroFerramenta(`Não consegui corrigir ${id}.`);
+      // A lista nova vale: as perguntas da venda antiga se encerram.
+      await fecharAbertas(produtos.estoque, (p) => p.lancamento_id === id, () => "a venda foi corrigida");
+      const retorno = await retornoDaVenda(r.efeitos, [{ lancamento: r.criado, plano }], produtos);
+      return {
+        resultado: { antes: paraIA(atual), depois: paraIA(r.criado), ...retorno.paraIA },
+        efeitos: { corrigido: r.criado, substituiu: id, estoque: retorno.estoque },
+      };
+    }
+  }
+  if (Object.keys(campos).length === 0) {
+    throw new ErroFerramenta("Esta venda não tem peças ligadas: corrija o valor ou a descrição.");
+  }
+
   const corrigido = await repo.atualizar(id, campos);
   if (!corrigido) throw new ErroFerramenta(`Não consegui corrigir ${id}.`);
   return {
     resultado: { antes: paraIA(atual), depois: paraIA(corrigido) },
-    efeitos: { corrigido },
+    efeitos: { corrigido, ...(corrigido.id !== id ? { substituiu: id } : {}) },
   };
 }
 
@@ -422,9 +517,14 @@ export async function responderSugestao(
   const h = habilidadesDo(ctx);
   const r = await h.servico.responder(args.habilidade, args.aceitou);
   const info = habilidade(args.habilidade);
+  const junto = r.junto.map((id) => habilidade(id).nomeComArtigo);
   return {
     resultado: args.aceitou
-      ? { ligada: r.ligada, onde: info.ondeAparece, instrucao: `Diga em uma frase que ligou ${info.nomeComArtigo} e onde aparece.` }
+      ? {
+          ligada: r.ligada,
+          onde: info.ondeAparece,
+          instrucao: `Diga em uma frase que ligou ${[...junto, info.nomeComArtigo].join(" e ")} e onde aparece.`,
+        }
       : { ligada: r.ligada, instrucao: "Aceite em uma frase, sem insistir, e siga a conversa." },
     efeitos: { habilidadesMudaram: args.aceitou, respondida: { habilidade: args.habilidade, aceitou: args.aceitou } },
   };
@@ -440,8 +540,15 @@ export async function ligarHabilidade(
   const r = await h.servico.ligar(args.habilidade, "pedido");
   const info = habilidade(args.habilidade);
   return {
-    resultado: { ligada: true, ja_estava: r.jaEstava, onde: info.ondeAparece },
-    efeitos: { habilidadesMudaram: !r.jaEstava },
+    resultado: {
+      ligada: true,
+      ja_estava: r.jaEstava,
+      onde: info.ondeAparece,
+      ...(r.junto.length
+        ? { instrucao: `Diga que ligou ${info.nomeComArtigo} e, junto, ${r.junto.map((id) => habilidade(id).nomeComArtigo).join(" e ")}, porque um precisa do outro.` }
+        : {}),
+    },
+    efeitos: { habilidadesMudaram: !r.jaEstava || r.junto.length > 0 },
   };
 }
 
@@ -458,10 +565,11 @@ export async function desligarHabilidade(
   const h = habilidadesDo(ctx);
   const info = habilidade(args.habilidade);
   if (!args.confirmado) {
+    const junto = await h.servico.dependentesLigadas(args.habilidade);
     return {
       resultado: {
         desligada: false,
-        pergunte: `Vou esconder ${info.nomeComArtigo}. Os registros ficam guardados. Confirma?`,
+        pergunte: `Vou esconder ${[info.nomeComArtigo, ...junto.map((n) => `o ${n}`)].join(" e ")}. Os registros ficam guardados. Confirma?`,
         instrucao: "Faça exatamente esta pergunta e espere a resposta. Só chame de novo com confirmado true se a pessoa disser sim.",
       },
       efeitos: {},
@@ -469,8 +577,13 @@ export async function desligarHabilidade(
   }
   const r = await h.servico.desligar(args.habilidade);
   return {
-    resultado: { desligada: true, ja_estava: r.jaEstava, lembrete: "Os registros continuam guardados; dá para ligar de novo no menu Mais." },
-    efeitos: { habilidadesMudaram: !r.jaEstava },
+    resultado: {
+      desligada: true,
+      ja_estava: r.jaEstava,
+      ...(r.junto.length ? { desligadas_junto: r.junto.map((id) => habilidade(id).nome) } : {}),
+      lembrete: "Os registros continuam guardados; dá para ligar de novo no menu Mais.",
+    },
+    efeitos: { habilidadesMudaram: !r.jaEstava || r.junto.length > 0 },
   };
 }
 
@@ -495,7 +608,7 @@ export async function mostrarHabilidades(_args: unknown, ctx: ContextoFerramenta
     resultado: {
       mostrado: true,
       instrucao: "A tela mostra um cartão com todas as funções e o botão Ligar/Desligar de cada uma. Diga isso em uma frase; não liste tudo de novo.",
-      funcoes: itens.map((i) => ({ nome: i.nome, ligada: i.ligada })),
+      funcoes: itens.map((i) => ({ nome: i.nome, ligada: i.ligada, ...(i.precisa ? { observacao: i.precisa } : {}) })),
     },
     efeitos: { cartao: { tipo: "habilidades", itens } },
   };
@@ -531,7 +644,7 @@ type Ferramenta = {
 export const FERRAMENTAS = {
   registrar_lancamentos: {
     descricao:
-      "Registra um ou mais lançamentos no caixa. Valores em centavos. Tudo ou nada: se um for inválido, nenhum é salvo.",
+      "Registra um ou mais lançamentos no caixa. Valores em centavos. Tudo ou nada: se um for inválido, nenhum é salvo. Com Produtos e preços ligado, venda de mercadoria leva também itens (produto, quantidade, tamanho, cor, preço de cada).",
     args: RegistrarArgs,
     executar: registrarLancamentos,
   },
@@ -567,6 +680,46 @@ export const FERRAMENTAS = {
     descricao: "Corrige campos de um lançamento pelo id (valor, descrição, forma, data ou pessoa).",
     args: CorrigirArgs,
     executar: corrigirLancamento,
+  },
+  registrar_entrada_estoque: {
+    descricao:
+      "Peças que chegaram ('chegaram 10 blusas M', 'comprei 10 blusas') ou foram devolvidas. Com valor pago, anota também a saída de dinheiro (não use registrar_lancamentos para a mesma compra). Precisa do Estoque ligado.",
+    args: EntradaArgs,
+    executar: registrarEntrada,
+  },
+  informar_contagem: {
+    descricao:
+      "A pessoa disse quantas peças TEM agora ('tenho 8 blusas M', 'contei 8', resposta a 'quantas tem agora?'). Começa a contar ou acerta a contagem. Precisa do Estoque ligado.",
+    args: ContagemArgs,
+    executar: informarContagem,
+  },
+  consultar_estoque: {
+    descricao:
+      "Preço guardado de um produto ('quanto custa a calça?') e, com o Estoque ligado, quantas peças há por tamanho e cor. Sem produto, lista todos.",
+    args: ConsultarEstoqueArgs,
+    executar: consultarEstoque,
+  },
+  atualizar_produto: {
+    descricao: "Muda nome, preço, custo ou o aviso de 'acabando' (estoque_minimo) de um produto guardado, a pedido da pessoa.",
+    args: AtualizarProdutoArgs,
+    executar: atualizarProduto,
+  },
+  arquivar_produto: {
+    descricao: "Tira um produto da lista (não apaga nada). Primeiro com confirmado false; só depois do sim, true.",
+    args: ArquivarArgs,
+    executar: arquivarProduto,
+  },
+  resolver_pendencia: {
+    descricao:
+      "A pessoa respondeu, em texto ou voz, a uma pergunta aberta na tela (preço, produto parecido ou contagem). É o único jeito de a resposta valer: não responda só falando.",
+    args: ResolverPendenciaArgs,
+    executar: resolverPendencia,
+  },
+  vincular_produto: {
+    descricao:
+      "Liga o produto a uma venda JÁ anotada que ficou sem ele, ou TROCA o produto errado (trocar_de). Nunca soma peças além das que a pessoa disse. Se há pergunta aberta sobre a venda, use resolver_pendencia.",
+    args: VincularArgs,
+    executar: vincularProduto,
   },
   sugerir_habilidade: {
     descricao:

@@ -180,7 +180,7 @@ describe("rotas de boas-vindas e habilidades", () => {
     const desligado = await (await rotaHabilidade.POST(post("/api/habilidades/fiado", { acao: "desligar" }), params("fiado"))).json();
     expect(desligado.habilidades[0]).toMatchObject({ ligada: false });
     expect((await habilidadesDe(USUARIO_A).listar())[0]).toMatchObject({ origem: "menu" });
-    expect((await rotaHabilidade.POST(post("/api/habilidades/estoque", { acao: "ligar" }), params("estoque"))).status).toBe(404);
+    expect((await rotaHabilidade.POST(post("/api/habilidades/agenda", { acao: "ligar" }), params("agenda"))).status).toBe(404);
     const desfazer = fingirNaoPronta("extrato_completo");
     try {
       expect((await rotaHabilidade.POST(post("/api/habilidades/extrato_completo", { acao: "ligar" }), params("extrato_completo"))).status).toBe(404);

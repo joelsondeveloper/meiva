@@ -13,6 +13,7 @@ import { TotaisDoPeriodo } from "@/components/extrato/lista-extrato";
 import { HabilidadeDesligada } from "@/components/habilidades/habilidade-desligada";
 import { contextoDaPagina } from "@/lib/auth/pagina";
 import { hojeBR } from "@/lib/datas";
+import { anexarItens } from "@/lib/estoque/com-estoque";
 import { dataCompleta, legendaDoIntervalo } from "@/lib/extrato/extrato";
 import {
   FORMAS_EXTRATO,
@@ -71,7 +72,7 @@ async function ConteudoImprimir({
   const filtros = lerFiltros(await searchParams, hoje);
   const [caixa, filtrados, totais] = await Promise.all([
     montarResumoCaixa(ctx.repo, hoje),
-    ctx.repo.listarExtrato(filtros),
+    ctx.repo.listarExtrato(filtros).then((l) => anexarItens(ctx.estoque, l)),
     ctx.repo.totaisDoExtrato(filtros),
   ]);
   // Já vêm do mais novo para o mais antigo.

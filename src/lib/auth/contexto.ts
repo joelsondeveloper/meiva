@@ -5,7 +5,10 @@ import { criarContaSupabase } from "@/lib/conta/supabase";
 import type { Conta } from "@/lib/conta/tipos";
 import { type Cotas, cotasSupabase, criarCotasMemoria } from "@/lib/cotas";
 import { cenarioDemoAtivo, USUARIO_DEMO } from "@/lib/dados/modo-demo";
-import { habilidadesDemo, repositorioDemo } from "@/lib/dados/repositorio";
+import { estoqueDemo, habilidadesDemo, repositorioDemo } from "@/lib/dados/repositorio";
+import { comEstoque } from "@/lib/estoque/com-estoque";
+import { criarRepositorioEstoqueSupabase } from "@/lib/estoque/repositorio-supabase";
+import type { RepositorioEstoque } from "@/lib/estoque/tipos";
 import { criarRepositorioHabilidadesSupabase } from "@/lib/habilidades/repositorio-supabase";
 import { criarServicoHabilidades, type ServicoHabilidades } from "@/lib/habilidades/servico";
 import { criarRepositorioSupabase } from "@/lib/lancamentos/repository";
@@ -32,6 +35,8 @@ export type Contexto = {
   cotas: Cotas;
   /** Habilidades, boas-vindas e sugestões da pessoa (mesmo cliente, mesmo RLS). */
   habilidades: ServicoHabilidades;
+  /** Produtos e estoque (mesmo cliente, mesmo RLS). `repo` já acerta as peças ao anular, restaurar e corrigir. */
+  estoque: RepositorioEstoque;
   /** Todos os dados da pessoa de uma vez: contar, exportar, zerar e apagar. */
   conta: Conta;
 };
@@ -46,12 +51,14 @@ export async function contextoDaRequisicao(): Promise<Contexto | null> {
   const cenario = cenarioDemoAtivo();
   if (cenario) {
     cotasDemo ??= criarCotasMemoria();
+    const estoque = await estoqueDemo(cenario);
     const repo = repositorioDemo(cenario);
     const habilidades = habilidadesDemo(cenario);
     const cotas = cotasDemo;
     return {
       userId: USUARIO_DEMO,
-      repo,
+      repo: comEstoque(repo, estoque),
+      estoque,
       cotas: cotas.paraUsuario(USUARIO_DEMO),
       habilidades: criarServicoHabilidades(habilidades),
       conta: criarContaMemoria({ lancamentos: repo, habilidades, apagarCotas: () => cotas.limparDe(USUARIO_DEMO) }),
@@ -63,10 +70,12 @@ export async function contextoDaRequisicao(): Promise<Contexto | null> {
   const userId = await idDoUsuario(supabase);
   if (!userId) return null;
 
+  const estoque = criarRepositorioEstoqueSupabase(supabase, userId);
   const admin = getSupabaseAdminClient();
   return {
     userId,
-    repo: criarRepositorioSupabase(supabase, userId),
+    repo: comEstoque(criarRepositorioSupabase(supabase, userId), estoque),
+    estoque,
     cotas: cotasSupabase(admin, userId),
     conta: criarContaSupabase({ supabase, admin, userId, apagarCookiesDaSessao }),
     habilidades: criarServicoHabilidades(criarRepositorioHabilidadesSupabase(supabase, userId)),

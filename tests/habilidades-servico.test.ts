@@ -45,6 +45,8 @@ describe("serviço de habilidades", () => {
       expect.objectContaining({ id: "fiado", ligada: false, novo: false, aba: { href: "/fiados", rotulo: "Fiados" } }),
       // Sem aba própria: nunca ganha o selo "Novo".
       expect.objectContaining({ id: "extrato_completo", ligada: false, novo: false, aba: null }),
+      expect.objectContaining({ id: "produtos", ligada: false, novo: false, aba: { href: "/produtos", rotulo: "Produtos" } }),
+      expect.objectContaining({ id: "estoque", ligada: false, novo: false, aba: null }),
     ]);
   });
 
@@ -123,7 +125,7 @@ describe("serviço de habilidades", () => {
     expect(await respostaComSugestao()).toMatchObject({ ok: true });
     await servico.responder("fiado", false);
     // Bloqueio é só para sugerir.
-    expect(await servico.ligar("fiado", "pedido")).toEqual({ jaEstava: false });
+    expect(await servico.ligar("fiado", "pedido")).toEqual({ jaEstava: false, junto: [] });
     expect((await repo.listar())[0]).toMatchObject({ ligada: true, origem: "pedido" });
   });
 
@@ -138,7 +140,7 @@ describe("serviço de habilidades", () => {
     await servico.ligar("fiado", "menu");
     await servico.desligar("fiado");
     expect((await repo.listar())[0]).toMatchObject({ ligada: false, origem: "menu", ligada_em: T0 });
-    expect(await servico.desligar("fiado")).toEqual({ jaEstava: true });
+    expect(await servico.desligar("fiado")).toEqual({ jaEstava: true, junto: [] });
   });
 
   test("modo de segurança: sem as tabelas, tudo pronto ligado, sem boas-vindas, sem gravar", async () => {
@@ -155,7 +157,9 @@ describe("serviço de habilidades", () => {
     expect(v.legado).toBe(true);
     expect(v.perfil.boas_vindas_concluida_em).not.toBeNull();
     expect(v.perfil.sugestoes_ligadas).toBe(false);
-    expect(v.habilidades.every((h) => h.ligada && !h.novo)).toBe(true);
+    // Só o que já existia antes das habilidades: as funções novas dependem das tabelas.
+    expect(v.habilidades.filter((h) => h.ligada).map((h) => h.id)).toEqual(["fiado", "extrato_completo"]);
+    expect(v.habilidades.some((h) => h.novo)).toBe(false);
     await expect(s.ligar("fiado", "menu")).rejects.toThrow("ainda não estão disponíveis");
     expect(await s.fecharIgnoradas(T0)).toBe(0);
   });
@@ -241,6 +245,8 @@ describe("ferramentas de habilidade do agente", () => {
       itens: [
         { id: "fiado", nome: "Fiados", frase: expect.any(String), ligada: false },
         { id: "extrato_completo", nome: "Extrato completo", frase: expect.any(String), ligada: false },
+        { id: "produtos", nome: "Produtos e preços", frase: expect.any(String), ligada: false },
+        { id: "estoque", nome: "Estoque", frase: expect.any(String), ligada: false, precisa: "precisa de Produtos e preços" },
       ],
     });
     // Não conta como sugestão.

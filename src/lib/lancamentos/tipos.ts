@@ -5,6 +5,7 @@ import type { FormaPagamento, Lancamento } from "@/lib/interpreter/schema";
 import type { Cartao } from "@/lib/habilidades/cartao";
 import type { IdHabilidade } from "@/lib/habilidades/catalogo";
 import type { Marcos } from "@/lib/habilidades/tipos";
+import type { RespostaEstoque } from "@/lib/estoque/textos";
 import type { FormaDoResumo } from "./formas";
 import type { DevedorResumo, Resumo, ResumoCaixa } from "./saldo";
 
@@ -14,6 +15,8 @@ export type LancamentoSalvo = Lancamento & {
   created_at: string;
   /** Preenchido quando o lançamento foi desfeito (soft delete). */
   anulado_em: string | null;
+  /** Venda com peças: "2 Blusa M" (preenchido só nas listas da tela). */
+  itens?: string;
 };
 
 /** Campos que o "corrigir" pode alterar. */
@@ -124,6 +127,12 @@ export type RespostaInterpret = {
   habilidadesMudaram?: boolean;
   /** Sugestões respondidas em texto/voz nesta mensagem. */
   respondidas?: { habilidade: IdHabilidade; aceitou: boolean }[];
+  /** Ecos do comprovante e perguntas com botões, de produtos e estoque. */
+  estoque?: RespostaEstoque;
+  /** Peças cuja quantidade a pessoa informou nesta mensagem. */
+  contadas?: { pecaId: string; contagem: number }[];
+  /** Perguntas de estoque encerradas por esta mensagem. */
+  pendencias?: { id: string; desfecho: string }[];
   /** Marcos de uso depois desta mensagem (null = não deu para ler). */
   marcos?: Marcos | null;
 };
@@ -131,6 +140,8 @@ export type RespostaInterpret = {
 export type RespostaDesfazer = {
   lancamento: LancamentoSalvo;
   resumo: ResumoCaixa;
+  /** "Devolvi 2 Blusa M, ficam 10" (venda com peças, Estoque ligado). */
+  pecas?: string[];
 };
 
 /** POST /api/lancamentos/:id/restaurar. */

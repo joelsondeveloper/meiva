@@ -69,6 +69,11 @@ export function LinhaLancamento({
         <p className={`font-bold break-words ${riscado ? "text-texto-suave line-through" : ""}`}>
           <TextoComNumeros>{l.descricao}</TextoComNumeros>
         </p>
+        {l.itens && (
+          <p className={`break-words text-texto-suave ${riscado ? "line-through" : ""}`}>
+            <TextoComNumeros>{l.itens}</TextoComNumeros>
+          </p>
+        )}
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-texto-suave">
           {/* Um trecho só: a hora e o "como" quebram linha juntos, como frase. */}
           {hora && !riscado ? (

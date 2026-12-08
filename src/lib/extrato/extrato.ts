@@ -1,3 +1,5 @@
+import { anexarItens } from "@/lib/estoque/com-estoque";
+import type { RepositorioEstoque } from "@/lib/estoque/tipos";
 import { rotuloDoLancamento } from "@/lib/chat/categoria";
 import { FUSO_BR } from "@/lib/datas";
 import { calcularSaldo } from "@/lib/lancamentos/saldo";
@@ -206,12 +208,18 @@ export async function montarExtrato(
   repo: RepositorioLancamentos,
   f: FiltrosExtrato,
   antes: string | null = null,
+  estoque?: RepositorioEstoque,
 ): Promise<PaginaExtrato> {
   const [totais, pagina] = await Promise.all([
     repo.totaisDoExtrato(f),
     repo.paginaDoExtrato(f, antes, LINHAS_POR_PAGINA),
   ]);
-  return { dias: pagina.dias, totais, proximo: pagina.proximo };
+  if (!estoque) return { dias: pagina.dias, totais, proximo: pagina.proximo };
+  // Só as linhas desta página ganham o resumo dos itens; os totais vêm do banco.
+  const comItens = await anexarItens(estoque, pagina.dias.flatMap((d) => d.lancamentos));
+  const porId = new Map(comItens.map((l) => [l.id, l]));
+  const dias = pagina.dias.map((d) => ({ ...d, lancamentos: d.lancamentos.map((l) => porId.get(l.id)!) }));
+  return { dias, totais, proximo: pagina.proximo };
 }
 
 // --- datas por extenso ------------------------------------------------------
