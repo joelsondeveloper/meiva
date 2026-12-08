@@ -31,20 +31,20 @@ values
 --   500 vendas ANULADAS de 9999.
 insert into public.lancamentos
   (user_id, tipo, natureza, valor_centavos, descricao, forma_pagamento, pessoa, data, created_at, anulado_em)
-select 'aaaaaaaa-7777-4000-8000-00000000000a', 'entrada', 'venda', 100, 'pudim', 'pix', null,
-       date '2026-11-01' + (i % 30), timestamptz '2026-11-01 10:00:00+00' + i * interval '1 second', null
+select 'aaaaaaaa-7777-4000-8000-00000000000a'::uuid, 'entrada', 'venda', 100, 'pudim', 'pix', null,
+       date '2026-11-01' + (i % 30), timestamptz '2026-11-01 10:00:00+00' + i * interval '1 second', null::timestamptz
 from generate_series(1, 1200) i
 union all
-select 'aaaaaaaa-7777-4000-8000-00000000000a', 'saida', 'despesa', 30, 'sacolas', 'dinheiro', null,
+select 'aaaaaaaa-7777-4000-8000-00000000000a'::uuid, 'saida', 'despesa', 30, 'sacolas', 'dinheiro', null,
        date '2026-11-01' + (i % 30), timestamptz '2026-11-02 10:00:00+00' + i * interval '1 second', null
 from generate_series(1, 1100) i
 union all
-select 'aaaaaaaa-7777-4000-8000-00000000000a', 'entrada', 'venda', 10, 'brigadeiro', 'fiado',
+select 'aaaaaaaa-7777-4000-8000-00000000000a'::uuid, 'entrada', 'venda', 10, 'brigadeiro', 'fiado',
        case when i % 2 = 0 then 'marta' else '  Dona Márta ' end,
        date '2026-11-01' + (i % 30), timestamptz '2026-11-03 10:00:00+00' + i * interval '1 second', null
 from generate_series(1, 1050) i
 union all
-select 'aaaaaaaa-7777-4000-8000-00000000000a', 'entrada', 'venda', 9999, 'engano', 'pix', null,
+select 'aaaaaaaa-7777-4000-8000-00000000000a'::uuid, 'entrada', 'venda', 9999, 'engano', 'pix', null,
        date '2026-11-10', timestamptz '2026-11-04 10:00:00+00' + i * interval '1 second', now()
 from generate_series(1, 500) i;
 
@@ -71,10 +71,10 @@ values
 -- Conta B: 1500 vendas num dia só e um fiado para outra "Marta".
 insert into public.lancamentos
   (user_id, tipo, natureza, valor_centavos, descricao, forma_pagamento, pessoa, data)
-select 'bbbbbbbb-7777-4000-8000-00000000000b', 'entrada', 'venda', 77, 'pudim de B', 'pix', null, date '2026-11-05'
+select 'bbbbbbbb-7777-4000-8000-00000000000b'::uuid, 'entrada', 'venda', 77, 'pudim de B', 'pix', null, date '2026-11-05'
 from generate_series(1, 1500)
 union all
-select 'bbbbbbbb-7777-4000-8000-00000000000b', 'entrada', 'venda', 77, 'pudim de B', 'fiado', 'Marta', date '2026-11-04';
+select 'bbbbbbbb-7777-4000-8000-00000000000b'::uuid, 'entrada', 'venda', 77, 'pudim de B', 'fiado', 'Marta', date '2026-11-04';
 
 -- As funções não podem rodar com os poderes do dono, e têm search_path fixo.
 do $$
