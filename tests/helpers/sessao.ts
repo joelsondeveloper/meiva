@@ -6,6 +6,7 @@ import { comEstoque } from "@/lib/estoque/com-estoque";
 import { BancoEstoqueMemoria, RepositorioEstoqueMemoria } from "@/lib/estoque/repositorio-memoria";
 import { BancoHabilidadesMemoria, RepositorioHabilidadesMemoria } from "@/lib/habilidades/repositorio-memoria";
 import { criarServicoHabilidades } from "@/lib/habilidades/servico";
+import { BancoMensagensMemoria, RepositorioMensagensMemoria } from "@/lib/mensagens/memoria";
 
 /**
  * Sessão falsa para os testes das rotas: troca o contextoDaRequisicao (que
@@ -29,6 +30,9 @@ export const sessaoFalsa = {
   cotas: criarCotasMemoria({ mensagens: 200, audios: 30 }),
   habilidades: new BancoHabilidadesMemoria(),
   estoque: new BancoEstoqueMemoria(),
+  mensagens: new BancoMensagensMemoria(),
+  /** Relógio em ms das mensagens processadas (testes de 90 s). */
+  relogioMensagens: () => Date.now(),
   /** Relógio das habilidades (testes de 30/60 dias e virada do dia). */
   agora: () => new Date(),
 };
@@ -40,6 +44,8 @@ export function reiniciarSessao(limites: Limites = { mensagens: 200, audios: 30 
   sessaoFalsa.cotas = criarCotasMemoria(limites, agora);
   sessaoFalsa.habilidades = new BancoHabilidadesMemoria();
   sessaoFalsa.estoque = new BancoEstoqueMemoria();
+  sessaoFalsa.mensagens = new BancoMensagensMemoria();
+  sessaoFalsa.relogioMensagens = () => Date.now();
   sessaoFalsa.agora = () => new Date();
 }
 
@@ -71,5 +77,6 @@ export function contextoFalso(): Contexto | null {
       },
     }),
     habilidades: criarServicoHabilidades(habilidadesDe(userId), { agora: () => sessaoFalsa.agora() }),
+    mensagens: new RepositorioMensagensMemoria(userId, sessaoFalsa.mensagens, () => sessaoFalsa.relogioMensagens()),
   };
 }

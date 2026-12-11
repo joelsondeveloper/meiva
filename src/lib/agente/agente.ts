@@ -12,6 +12,20 @@ import type { Perfil } from "@/lib/habilidades/tipos";
 import type { RespostaEstoque } from "@/lib/estoque/textos";
 import type { Pendencia, RepositorioEstoque } from "@/lib/estoque/tipos";
 import { abertas, desfechoDe, encerrarDaConversa } from "@/lib/estoque/pendencias";
+import {
+  afirmaSemGravar,
+  escreveuComSucesso,
+  FRASE_SEGURA,
+  INSTRUCAO_SEM_FERRAMENTA,
+  leuSemErro,
+  LIMITE_TOTAL_MS,
+  lerUltimosGravados,
+  mensagemDeUltimos,
+  notasDaGravacao,
+  ORCAMENTO_MS,
+  SEM_TEMPO_SEM_GRAVAR,
+  textoParcial,
+} from "./confianca";
 
 /**
  * Agente com function calling: a IA conversa e chama as ferramentas de
@@ -51,6 +65,8 @@ export type EntradaAgente = {
   habilidades?: ServicoHabilidades;
   /** Produtos e estoque da conta logada (só usado com a função ligada). */
   estoque?: RepositorioEstoque;
+  /** Relógio em ms (testes injetam um falso para o orçamento de tempo). Padrão: Date.now. */
+  agora?: () => number;
 };
 
 export type SaidaAgente = {
@@ -70,6 +86,8 @@ export type SaidaAgente = {
   contadas?: { pecaId: string; contagem: number }[];
   /** Perguntas de estoque que esta mensagem encerrou (a tela tira os botões). */
   pendencias?: { id: string; desfecho: string }[];
+  /** O que foi MESMO gravado nesta mensagem ("Gravado: venda 3 blusas R$ 50,00 ..."), só de ferramenta com sucesso. */
+  gravado?: string[];
 };
 
 /**
@@ -81,10 +99,18 @@ export class ErroAgente extends Error {
     message: string,
     readonly lancamentosCriados: LancamentoSalvo[],
     readonly chamadas: ChamadaFerramenta[],
-    options?: { cause?: unknown },
+    options?: { cause?: unknown; gravado?: string[] },
   ) {
     super(message, options);
     this.name = "ErroAgente";
+    this.gravado = options?.gravado ?? [];
+  }
+
+  /** O que já foi gravado (qualquer ferramenta de escrita, não só lançamentos). */
+  readonly gravado: string[];
+
+  get escreveu(): boolean {
+    return this.gravado.length > 0 || this.lancamentosCriados.length > 0;
   }
 }
 
@@ -126,11 +152,12 @@ function lerArgs(json: string): unknown {
 export async function agente(entrada: EntradaAgente): Promise<SaidaAgente> {
   const chamadas: ChamadaFerramenta[] = [];
   const criados = new Map<string, LancamentoSalvo>();
+  const gravado: string[] = [];
   try {
-    return await loop(entrada, chamadas, criados);
+    return await loop(entrada, chamadas, criados, gravado);
   } catch (e) {
     const detalhe = e instanceof Error ? e.message : String(e);
-    throw new ErroAgente(`Falha no agente: ${detalhe}`, [...criados.values()], chamadas, { cause: e });
+    throw new ErroAgente(`Falha no agente: ${detalhe}`, [...criados.values()], chamadas, { cause: e, gravado });
   }
 }
 
@@ -138,7 +165,10 @@ async function loop(
   entrada: EntradaAgente,
   chamadas: ChamadaFerramenta[],
   criados: Map<string, LancamentoSalvo>,
+  gravado: string[],
 ): Promise<SaidaAgente> {
+  const agora = entrada.agora ?? Date.now;
+  const inicio = agora();
   const client = entrada.client ?? getOpenRouterClient();
   const model = entrada.model ?? getOpenRouterModel();
   const hoje = entrada.dataReferencia ?? hojeBR();
@@ -158,11 +188,24 @@ async function loop(
   const estoque: RespostaEstoque = { ecos: [], perguntas: [] };
   const contadas: NonNullable<SaidaAgente["contadas"]> = [];
 
+  // A verdade do banco, a cada mensagem: o que a IA diz tem que bater com isto.
+  const recentes = await lerUltimosGravados(entrada.repositorio, deEstoque);
+  const turno = {
+    escreveu: false,
+    leu: false,
+    valoresNoBanco: new Set(recentes.filter((r) => !r.lancamento.anulado_em).map((r) => r.lancamento.valor_centavos)),
+  };
+
   const mensagens: Mensagem[] = [
     { role: "system", content: SYSTEM_PROMPT_AGENTE },
     {
       role: "system",
-      content: [mensagemDeContexto(hoje, estadoHabilidades), ...(antes.length ? ["", mensagemDePendencias(antes)] : [])].join("\n"),
+      content: [
+        mensagemDeContexto(hoje, estadoHabilidades),
+        "",
+        mensagemDeUltimos(recentes),
+        ...(antes.length ? ["", mensagemDePendencias(antes)] : []),
+      ].join("\n"),
     },
     ...entrada.mensagens.slice(-MAX_MENSAGENS).map((m) => ({ role: m.role, content: m.content })),
   ];
@@ -189,10 +232,18 @@ async function loop(
     respondidas,
     estoque,
     contadas,
+    gravado: [...gravado],
   });
 
-  for (let iteracao = 1; iteracao <= MAX_ITERACOES; iteracao++) {
-    const ultima = iteracao === MAX_ITERACOES;
+  let limite = MAX_ITERACOES;
+  let retentou = false;
+  for (let iteracao = 1; iteracao <= limite; iteracao++) {
+    // Estourou o tempo: não chama mais o modelo; diz só o que está gravado.
+    if (iteracao > 1 && agora() - inicio > ORCAMENTO_MS) {
+      console.warn("[agente] orçamento de tempo estourado", { iteracao, gravado: gravado.length });
+      return encerrar(gravado.length ? textoParcial(gravado) : SEM_TEMPO_SEM_GRAVAR);
+    }
+    const ultima = iteracao >= limite;
     const params: Params = {
       model,
       temperature: 0,
@@ -204,13 +255,28 @@ async function loop(
       tool_choice: ultima ? "none" : "auto",
     };
 
-    const resposta = await client.chat.completions.create(params);
+    // Nenhuma chamada passa do limite da rota: se travar, vira erro com o que já foi gravado.
+    const signal = AbortSignal.timeout(Math.max(5_000, LIMITE_TOTAL_MS - (agora() - inicio)));
+    const resposta = await client.chat.completions.create(params, { signal });
     const msg = resposta.choices[0]?.message;
     if (!msg) return encerrar(RESPOSTA_SEM_TEXTO);
 
     const toolCalls = (msg.tool_calls ?? []).filter((c) => c.type === "function");
     if (toolCalls.length === 0 || ultima) {
-      return encerrar(msg.content?.trim() || RESPOSTA_SEM_TEXTO);
+      const final = msg.content?.trim() || "";
+      // Trava: dizer "anotei/corrigi/já está no caixa" sem nada gravado é mentira.
+      if (final && afirmaSemGravar(final, turno)) {
+        console.warn("[agente] afirmou mudança sem gravar", { retentou, texto: final.slice(0, 200) });
+        if (!retentou) {
+          retentou = true;
+          mensagens.push({ role: "assistant", content: final }, { role: "user", content: INSTRUCAO_SEM_FERRAMENTA });
+          // A volta de reparo tem as ferramentas liberadas, e ainda sobra uma para o texto final.
+          limite = Math.max(limite, iteracao + 2);
+          continue;
+        }
+        return encerrar(FRASE_SEGURA);
+      }
+      return encerrar(final || RESPOSTA_SEM_TEXTO);
     }
 
     // Devolve a mensagem inteira (alguns provedores mandam `reasoning` junto e precisam dele de volta).
@@ -219,7 +285,13 @@ async function loop(
     for (const call of toolCalls) {
       const { name, arguments: argsJson } = call.function;
       const { resultado, efeitos } = await executarFerramenta(name, argsJson, ctx);
-      chamadas.push({ nome: name, args: lerArgs(argsJson), resultado });
+      const args = lerArgs(argsJson);
+      chamadas.push({ nome: name, args, resultado });
+      if (escreveuComSucesso(name, resultado)) {
+        turno.escreveu = true;
+        gravado.push(...notasDaGravacao(name, args, resultado));
+      }
+      if (leuSemErro(name, resultado)) turno.leu = true;
 
       for (const l of efeitos.criados ?? []) criados.set(l.id, l);
       if (efeitos.anulado) criados.delete(efeitos.anulado.id);

@@ -195,3 +195,36 @@ describe("historicoParaApi", () => {
     expect(enviadas.at(-1)).toEqual({ role: "user", content: "frase 14" });
   });
 });
+
+describe("chave de cada mensagem e nota do que foi gravado", () => {
+  test("novaChave gera uuid v4 único, também sem crypto.randomUUID (http)", async () => {
+    const m = await carregarModulo(storageFalso());
+    const re = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+    const a = m.novaChave();
+    expect(a).toMatch(re);
+    expect(m.novaChave()).not.toBe(a);
+
+    vi.stubGlobal("crypto", { getRandomValues: (b: Uint8Array) => b.fill(7) });
+    expect(m.novaChave()).toMatch(re);
+    vi.stubGlobal("crypto", undefined);
+    expect(m.novaChave()).toMatch(re);
+    vi.unstubAllGlobals();
+  });
+
+  test("a nota 'Gravado' vai no histórico para a IA, logo depois da resposta", async () => {
+    const m = await carregarModulo(storageFalso());
+    m.adicionarMensagem({ id: "u1", autor: "usuario", texto: "vendi 3 blusas por 50" });
+    m.adicionarMensagem({ id: "r1", autor: "meiva", tipo: "resposta", texto: "Anotei.", lancamentos: [], desfeitos: [] });
+    m.adicionarMensagem({ id: "n1", autor: "meiva", tipo: "nota", texto: "Gravado: venda 3 blusas R$ 50,00 no pix (id 00000001)" });
+    m.adicionarMensagem({ id: "u2", autor: "usuario", texto: "cada blusa era 50" });
+
+    expect(m.historicoParaApi(m.lerConversa())).toEqual([
+      { role: "user", content: "vendi 3 blusas por 50" },
+      { role: "assistant", content: "Anotei." },
+      { role: "assistant", content: "Gravado: venda 3 blusas R$ 50,00 no pix (id 00000001)" },
+      { role: "user", content: "cada blusa era 50" },
+    ]);
+    // A nota não aparece na conversa da tela.
+    expect(m.lerConversa().filter((x) => !m.ehNota(x))).toHaveLength(3);
+  });
+});

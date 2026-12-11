@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { agente, ErroAgente, MAX_MENSAGENS, type SaidaAgente } from "@/lib/agente/agente";
+import { notasDaGravacao, textoParcial } from "@/lib/agente/confianca";
 import { contextoDaRequisicao, respostaNaoAutorizado } from "@/lib/auth/contexto";
 import { respostaLimiteDoDia } from "@/lib/cotas";
 import { concluirPelaAnotacao } from "@/lib/habilidades/boas-vindas";
@@ -11,24 +12,31 @@ import { rateLimitInterpret, respostaLimiteExcedido } from "@/lib/rate-limit";
 
 /**
  * POST /api/interpret
- * Corpo: { "mensagens": [{ "role": "user", "content": "vendi 3 blusas a 50 no pix" }, ...] }
+ * Corpo: { "mensagens": [{ "role": "user", "content": "vendi 3 blusas a 50 no pix" }, ...], "chave": "<uuid>" }
  * (histórico mantido pela tela; só as últimas 10 são usadas; a última precisa ser do usuário)
+ * `chave`: um id por mensagem; a tela reenvia o MESMO ao tentar de novo a mesma mensagem.
  *
- * 200 { resposta, resumo, lancamentosCriados, cartao, habilidadesMudaram, respondidas, marcos }
+ * 200 { resposta, resumo, lancamentosCriados, cartao, habilidadesMudaram, respondidas, marcos, gravado }
  *     cartao: sugestão de função ou lista de funções para mostrar embaixo da resposta;
- *     marcos: os marcos de uso depois desta mensagem (null se não deu para ler).
- * 401 sem sessão · 400 entrada inválida · 502 falha da IA · 500 falha no banco
+ *     marcos: os marcos de uso depois desta mensagem (null se não deu para ler);
+ *     gravado: o que foi MESMO gravado ("Gravado: venda ..."), só de ferramenta com sucesso.
+ * 401 sem sessão · 400 entrada inválida · 502 falha da IA (nada foi gravado) · 500 falha no banco
+ * 409 a mesma chave ainda está sendo processada (menos de 90 s)
  * 429 mais de 60 em 10 min, ou a cota do dia da pessoa (MEIVA_LIMITE_MENSAGENS_DIA,
  *     padrão 200; zera à meia-noite de Brasília)
  * Tudo da conta logada: o agente lê e grava só os lançamentos dela.
- * Se a IA falhar DEPOIS de gravar algo, ainda é 200 (com RESPOSTA_PARCIAL), para
- * o usuário ver o que foi salvo e não mandar de novo (o que duplicaria).
+ *
+ * Nunca grava duas vezes: a chave é reservada antes da IA (mensagens_processadas).
+ * Chave já concluída devolve a resposta guardada, sem IA e sem gastar cota.
+ * Se a IA falhar ou estourar o tempo DEPOIS de gravar qualquer coisa (lançamento,
+ * entrada de estoque, correção, contagem, função), é 200 com "Fiz isto, mas não
+ * consegui terminar: ...": 502 só quando nada foi gravado, e aí a chave é liberada.
  */
 
 /** Chamadas ao modelo podem encadear até 6 vezes: o padrão da plataforma é curto demais. */
 export const maxDuration = 60;
 
-const RESPOSTA_PARCIAL = "Registrei, mas não consegui montar a resposta. Confira a lista abaixo.";
+const AINDA_ANOTANDO = "Ainda estou anotando a mensagem anterior. Espere um instante.";
 
 const MensagemSchema = z.discriminatedUnion("role", [
   z.object({
@@ -39,6 +47,8 @@ const MensagemSchema = z.discriminatedUnion("role", [
 ]);
 
 const CorpoSchema = z.object({
+  /** Um id por mensagem (uuid). Sem ele, a rota não protege contra repetição (telas antigas). */
+  chave: z.uuid().optional(),
   mensagens: z
     .array(MensagemSchema, { error: "Envie o campo mensagens." })
     .min(1, "Envie pelo menos uma mensagem.")
@@ -68,12 +78,35 @@ export async function POST(request: Request): Promise<Response> {
     return erro(corpo.error.issues[0]?.message ?? "Entrada inválida.", 400);
   }
 
+  const { chave } = corpo.data;
+
+  // Reserva a chave ANTES da IA: reenviar a mesma mensagem nunca grava duas vezes.
+  // Se o banco não tiver a tabela (migração 0010 ainda não aplicada), segue sem a proteção.
+  let reservada = false;
+  if (chave) {
+    try {
+      const reserva = await ctx.mensagens.reservar(chave);
+      if (reserva.estado === "processando") return erro(AINDA_ANOTANDO, 409);
+      if (reserva.estado === "concluida") return await respostaGuardada(ctx, reserva.resposta);
+      reservada = true;
+    } catch (e) {
+      console.error("[interpret] não consegui reservar a mensagem; seguindo sem a proteção contra repetição", e);
+    }
+  }
+  const liberar = async () => {
+    if (reservada && chave) await ctx.mensagens.liberar(chave).catch((e) => console.error("[interpret] falha ao liberar a chave", e));
+  };
+
   // A cota do dia só é gasta com uma mensagem válida, logo antes da IA.
   try {
     const cota = await ctx.cotas.consumir("mensagens");
-    if (!cota.ok) return respostaLimiteDoDia(cota.tenteEmSegundos);
+    if (!cota.ok) {
+      await liberar();
+      return respostaLimiteDoDia(cota.tenteEmSegundos);
+    }
   } catch (e) {
     console.error(e);
+    await liberar();
     return erro("Não consegui responder agora. Tente de novo em instantes.", 503);
   }
   rateLimitInterpret.registrar(ctx.userId);
@@ -90,30 +123,60 @@ export async function POST(request: Request): Promise<Response> {
     });
   } catch (e) {
     console.error(e);
-    if (e instanceof ErroAgente && e.lancamentosCriados.length > 0) {
-      saida = { resposta: RESPOSTA_PARCIAL, lancamentosCriados: e.lancamentosCriados };
+    if (e instanceof ErroAgente && e.escreveu) {
+      // Gravou algo antes de falhar (ou do tempo acabar): 200 com o que foi feito, nunca 502.
+      const gravado = e.gravado.length
+        ? e.gravado
+        : e.lancamentosCriados.flatMap((l) => notasDaGravacao("registrar_lancamentos", null, { criados: [l] }));
+      saida = { resposta: textoParcial(gravado), lancamentosCriados: e.lancamentosCriados, gravado };
     } else {
+      await liberar();
       return erro("Não consegui responder agora. Tente de novo em instantes.", 502);
     }
   }
 
   const marcos = await depoisDaMensagem(ctx.habilidades, saida, inicio);
 
+  // O que a tela mostra (sem o resumo, que é refeito a cada vez, também ao reenviar).
+  const corpoDaResposta: Omit<RespostaInterpret, "resumo"> = {
+    resposta: saida.resposta,
+    lancamentosCriados: saida.lancamentosCriados,
+    cartao: saida.cartao ?? null,
+    habilidadesMudaram: saida.habilidadesMudaram ?? false,
+    respondidas: saida.respondidas ?? [],
+    estoque: saida.estoque,
+    ...(saida.contadas?.length ? { contadas: saida.contadas } : {}),
+    ...(saida.pendencias?.length ? { pendencias: saida.pendencias } : {}),
+    ...(saida.gravado?.length ? { gravado: saida.gravado } : {}),
+    marcos,
+  };
+
+  // Guarda a resposta (sucesso ou parcial): reenviar a mesma chave devolve esta, sem IA e sem gravar de novo.
+  async function guardar() {
+    if (!reservada || !chave) return;
+    try {
+      await ctx!.mensagens.concluir(chave, corpoDaResposta);
+    } catch (e) {
+      console.error("[interpret] falha ao guardar a resposta da mensagem", e);
+    }
+  }
+
   try {
     const resumo = await montarResumoCaixa(ctx.repo);
-    const body: RespostaInterpret = {
-      resposta: saida.resposta,
-      resumo,
-      lancamentosCriados: saida.lancamentosCriados,
-      cartao: saida.cartao ?? null,
-      habilidadesMudaram: saida.habilidadesMudaram ?? false,
-      respondidas: saida.respondidas ?? [],
-      estoque: saida.estoque,
-      ...(saida.contadas?.length ? { contadas: saida.contadas } : {}),
-      ...(saida.pendencias?.length ? { pendencias: saida.pendencias } : {}),
-      marcos,
-    };
-    return Response.json(body);
+    await guardar();
+    return Response.json({ ...corpoDaResposta, resumo } satisfies RespostaInterpret);
+  } catch (e) {
+    console.error(e);
+    await guardar();
+    return erro("Falha ao carregar o resumo do caixa.", 500);
+  }
+}
+
+/** Mensagem já processada: devolve a resposta guardada (resumo atual), sem IA e sem gastar cota. */
+async function respostaGuardada(ctx: NonNullable<Awaited<ReturnType<typeof contextoDaRequisicao>>>, guardada: unknown): Promise<Response> {
+  try {
+    const resumo = await montarResumoCaixa(ctx.repo);
+    return Response.json({ ...(guardada as Omit<RespostaInterpret, "resumo">), resumo } satisfies RespostaInterpret);
   } catch (e) {
     console.error(e);
     return erro("Falha ao carregar o resumo do caixa.", 500);

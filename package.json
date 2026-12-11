@@ -11,7 +11,8 @@
     "test:watch": "vitest",
     "typecheck": "next typegen && tsc --noEmit",
     "comparar": "tsx --env-file=.env.local scripts/comparar-modelos.ts",
-    "comparar-audio": "tsx --env-file=.env.local scripts/comparar-transcricao.ts"
+    "comparar-audio": "tsx --env-file=.env.local scripts/comparar-transcricao.ts",
+    "avaliar-agente": "tsx --env-file=.env.local scripts/avaliar-agente.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

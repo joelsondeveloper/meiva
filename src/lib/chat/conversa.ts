@@ -37,6 +37,21 @@ export function novoId(): string {
   return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${contador}`;
 }
 
+/**
+ * Id (uuid v4) de UMA mensagem enviada ao agente. A tela reenvia o mesmo id se
+ * tentar de novo a mesma mensagem; o servidor nunca grava duas vezes o mesmo id.
+ * randomUUID só existe em HTTPS/localhost: fora disso, monta o uuid à mão.
+ */
+export function novaChave(): string {
+  const c = globalThis.crypto;
+  if (c?.randomUUID) return c.randomUUID();
+  const b = c?.getRandomValues ? c.getRandomValues(new Uint8Array(16)) : Uint8Array.from({ length: 16 }, () => Math.floor(Math.random() * 256));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
 /*
  * Histórico da conversa guardado no sessionStorage da aba, para não perder a
  * conversa ao recarregar a página. Guarda só as últimas MAX_MENSAGENS.

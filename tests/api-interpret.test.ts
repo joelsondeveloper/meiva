@@ -117,10 +117,11 @@ describe("POST /api/interpret", () => {
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      resposta: "Registrei, mas não consegui montar a resposta. Confira a lista abaixo.",
+      resposta: expect.stringMatching(/^Fiz isto, mas não consegui terminar: venda 3 blusas R\$\s150,00 no pix \(id 00000001\)\.$/),
       resumo,
       lancamentosCriados: [salvo],
       cartao: null, habilidadesMudaram: false, respondidas: [], marcos: {},
+      gravado: [expect.stringMatching(/^Gravado: venda 3 blusas R\$\s150,00 no pix \(id 00000001\)$/)],
     });
   });
 
