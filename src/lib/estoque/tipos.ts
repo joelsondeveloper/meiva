@@ -34,7 +34,22 @@ export type Produto = {
 export type ProdutoComPecas = Produto & {
   /** Soma das peças contadas, feita pelo repositório (no banco); null = nenhuma é contada. */
   total: number | null;
+  /**
+   * Peças vendidas neste mês (vendas válidas, no fuso de Brasília), somadas no
+   * banco. Ausente = banco sem a migração 0011: a tela não mostra o número.
+   */
+  vendido_mes?: number;
   pecas: Peca[];
+};
+
+/** O que já aconteceu com um produto (decide se renomear é seguro ou se pergunta). */
+export type UsoProduto = {
+  /** Vendas válidas (não anuladas) que têm peças dele. */
+  vendas_ativas: number;
+  /** Quando a venda válida mais antiga foi anotada; null = nenhuma. */
+  primeira_venda_em: string | null;
+  /** Chegadas, contagens, ajustes e devoluções (histórico de estoque de verdade). */
+  movimentos_proprios: number;
 };
 
 export type ItemVenda = {
@@ -179,6 +194,19 @@ export interface RepositorioEstoque {
   criarPeca(peca: RefPeca): Promise<EfeitoPeca>;
   /** null se não existe. Lança ErroNomeRepetido se o nome já é de outro produto ativo. */
   atualizarProduto(id: string, campos: CamposProduto): Promise<Produto | null>;
+  usoDoProduto(id: string): Promise<UsoProduto>;
+  /**
+   * Muda o nome e, na mesma operação, o nome nas descrições das vendas válidas
+   * que foram feitas a partir do nome antigo. null = não existe.
+   * Lança ErroNomeRepetido se já há outro produto ativo com esse nome.
+   */
+  renomearProduto(id: string, nome: string, nomeNormalizado: string): Promise<{ produto: Produto; descricoes: number } | null>;
+  /**
+   * Junta `de` em `para` numa operação só: peças (somando a contagem das iguais),
+   * itens das vendas, movimentos e descrições vão para `para`, e `de` é arquivado.
+   * null = algum dos dois não existe, são o mesmo, ou estão arquivados.
+   */
+  juntarProdutos(de: string, para: string): Promise<{ vendas: number; pecas: number } | null>;
   atualizarPeca(id: string, campos: CamposPeca): Promise<Peca | null>;
 
   /** Fecha as abertas de mesma chave e cria as novas, na ordem dada. */

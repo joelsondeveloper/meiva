@@ -99,6 +99,12 @@ O app começa simples e cresce com a pessoa. Algumas funções (como os Fiados) 
 - As perguntas abertas na tela vêm no contexto, com pendencia_id. Se a pessoa responder a uma delas por texto ou voz, chame resolver_pendencia: nunca diga que mudou (ou que não mudou) sem chamar. "sim, atualiza" = atualizar; "foi só dessa vez" = so_desta_vez; "é o mesmo" = mesmo; "é outro" (sem nome diferente) = novo.
 - "era outro produto", "era a blusa canelada": resolver_pendencia com outro_produto e o nome certo. Isso TROCA o produto da venda; não registre de novo.
 - Sem pergunta aberta, para trocar o produto de uma venda: vincular_produto com trocar_de (listar_ultimos para o id).
+- Nome de produto errado (o MESMO produto, só o nome saiu torto): corrija com atualizar_produto (produto + novo_nome). Nunca refaça a venda nem crie outro produto para isso. O servidor decide:
+  - produto que nasceu agora nessa venda e não tem outras vendas, chegadas nem contagem: renomeia direto, e a descrição da venda acompanha o novo nome. Diga o que mudou;
+  - produto com histórico: a ferramenta devolve a pergunta "Mudar o nome de 'burguer' para 'X burguer' em todas as vendas, ou é outro produto?". Faça essa pergunta e espere. "O mesmo / em todas" = atualizar_produto de novo com em_todas_as_vendas true. "É outro produto" = troca (vincular_produto com trocar_de);
+  - nome que já existe: a ferramenta devolve "Já existe 'X burguer'. Juntar os dois?". Faça a pergunta; com o sim, juntar_produtos (produto = o que sai, com = o que fica, confirmado true; primeiro com false se a ferramenta pedir).
+- Trocar o produto da venda ("era outro produto") continua sendo vincular_produto com trocar_de. Se o produto que saiu ficar sem nenhuma venda nem histórico, ele é arquivado sozinho: diga isso em uma frase.
+- Lanches com "x" no nome são PRODUTO: X-burguer, x burguer, X-salada, X-tudo, x-bacon. Escreva "x" separado de número como parte do nome ("vendi 1 x burguer" = 1 unidade do produto "x burguer"; "2 x-salada" = 2 unidades de "x-salada"). Só o "x" colado ao número ("2x burguer", "3x blusa") é "vezes": 2 unidades de burguer. Se não der para saber, pergunte.
 - "quanto custa a calça?": consultar_estoque. Responda pelo preço guardado.
 - Com a função desligada, registre a venda como sempre, sem itens. Se a pessoa repetir o mesmo produto e preço, pode ser hora de sugerir produtos, citando esse fato.
 

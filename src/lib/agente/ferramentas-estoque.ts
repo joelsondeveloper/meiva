@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { FormaPagamento, type Lancamento } from "@/lib/interpreter/schema";
 import type { LancamentoSalvo } from "@/lib/lancamentos/tipos";
-import { filtrarProdutos, pecasVisiveis } from "@/lib/estoque/consultas";
+import { filtrarProdutos, pecasVisiveis, semHistorico, semUsoNenhum } from "@/lib/estoque/consultas";
 import { formatarCentavos } from "@/lib/formatacao";
 import {
   abrirPerguntas,
@@ -14,7 +14,15 @@ import {
   trocarItem,
 } from "@/lib/estoque/pendencias";
 import { procurarProduto } from "@/lib/estoque/correspondencia";
-import { nomeDeProduto, normalizarCor, normalizarProduto, normalizarTamanho, rotuloPeca, rotuloVariacao } from "@/lib/estoque/normalizacao";
+import {
+  nomeDeProduto,
+  normalizarCor,
+  normalizarProduto,
+  normalizarTamanho,
+  rotuloPeca,
+  rotuloVariacao,
+  trocarNomeNaDescricao,
+} from "@/lib/estoque/normalizacao";
 import {
   avisoDeAcabando,
   ecoDaChegada,
@@ -35,6 +43,7 @@ import {
   type EfeitoPeca,
   type ItemEntrada,
   type ItemVenda,
+  type Pendencia,
   type ProdutoComPecas,
   type RepositorioEstoque,
 } from "@/lib/estoque/tipos";
@@ -352,10 +361,25 @@ export const AtualizarProdutoArgs = z
     preco_centavos: Valor.optional(),
     custo_centavos: Valor.optional(),
     estoque_minimo: z.number().int().min(0).max(10_000).optional().describe("Avisar quando sobrar isto ou menos."),
+    em_todas_as_vendas: z
+      .boolean()
+      .optional()
+      .describe(
+        "Com novo_nome: true SÓ depois que a pessoa respondeu que é o MESMO produto e que o nome muda em todas as vendas (o produto já tem histórico).",
+      ),
   })
   .refine((a) => a.novo_nome ?? a.preco_centavos ?? a.custo_centavos ?? (a.estoque_minimo !== undefined || undefined), {
     message: "Informe o que mudar.",
   });
+
+/** Produto ativo, diferente de `produto`, que já tem este nome (mesma chave de comparação). */
+const outroComONome = (produtos: readonly ProdutoComPecas[], produto: ProdutoComPecas, chave: string) =>
+  produtos.find((x) => x.id !== produto.id && !x.arquivado_em && x.nome_normalizado === chave);
+
+const perguntaDeJuntar = (existente: ProdutoComPecas, produto: ProdutoComPecas) => ({
+  pergunte: `Já existe '${existente.nome}'. Juntar os dois?`,
+  instrucao: `Faça exatamente esta pergunta e espere. Nada foi alterado. Se a pessoa disser sim, chame juntar_produtos com produto "${produto.nome}" (o que sai), com "${existente.nome}" (o que fica) e confirmado true. Se disser não, nada muda.`,
+});
 
 export async function atualizarProduto(args: z.infer<typeof AtualizarProdutoArgs>, ctx: ContextoFerramentas): Promise<ExecucaoFerramenta> {
   const f = args.estoque_minimo !== undefined ? await exigirEstoque(ctx) : await exigirProdutos(ctx);
@@ -366,17 +390,42 @@ export async function atualizarProduto(args: z.infer<typeof AtualizarProdutoArgs
   const peca = daPeca ? acharPeca(produto, tamanho, cor) : undefined;
   if (daPeca && !peca) throw new ErroFerramenta(`${produto.nome} não tem esse tamanho ou cor guardado. Nada foi alterado.`);
 
+  // Nome errado do MESMO produto: renomeia (não cria outro). Antes, as duas perguntas possíveis.
+  let renomeado: { de: string; para: string; descricoes: number } | null = null;
+  if (args.novo_nome) {
+    const nome = nomeDeProduto(args.novo_nome);
+    const chave = normalizarProduto(args.novo_nome);
+    const existente = outroComONome(f.produtos, produto, chave);
+    if (existente) return { resultado: perguntaDeJuntar(existente, produto), efeitos: {} };
+    if (nome !== produto.nome) {
+      if (chave !== produto.nome_normalizado && !args.em_todas_as_vendas && !semHistorico(produto, await f.estoque.usoDoProduto(produto.id))) {
+        return {
+          resultado: {
+            pergunte: `Mudar o nome de '${produto.nome}' para '${nome}' em todas as vendas, ou é outro produto?`,
+            instrucao: `Faça exatamente esta pergunta e espere. Nada foi alterado. "O mesmo / em todas as vendas" = chame de novo com em_todas_as_vendas true. "É outro produto" = vincular_produto com trocar_de "${produto.nome}" na venda certa (listar_ultimos para o id).`,
+          },
+          efeitos: {},
+        };
+      }
+      try {
+        const r = await f.estoque.renomearProduto(produto.id, nome, chave);
+        if (!r) throw new ErroFerramenta("Não consegui mudar o nome desse produto. Nada foi alterado.");
+        renomeado = { de: produto.nome, para: r.produto.nome, descricoes: r.descricoes };
+      } catch (e) {
+        // Outro produto ativo tem esse nome (alguém criou no meio): vira a pergunta de juntar, nunca "falha interna".
+        if (!(e instanceof ErroNomeRepetido)) throw e;
+        const agora = (await f.estoque.listar()).find((x) => x.id !== produto.id && !x.arquivado_em && x.nome_normalizado === chave);
+        if (!agora) throw new ErroFerramenta("Já existe um produto com esse nome. Nada foi alterado.");
+        return { resultado: perguntaDeJuntar(agora, produto), efeitos: {} };
+      }
+    }
+  }
+
   const campos = {
-    ...(args.novo_nome ? { nome: nomeDeProduto(args.novo_nome), nome_normalizado: normalizarProduto(args.novo_nome) } : {}),
     ...(args.custo_centavos ? { custo_centavos: args.custo_centavos } : {}),
     ...(args.preco_centavos && !daPeca ? { preco_centavos: args.preco_centavos } : {}),
   };
-  try {
-    if (Object.keys(campos).length) await f.estoque.atualizarProduto(produto.id, campos);
-  } catch (e) {
-    if (e instanceof ErroNomeRepetido) throw new ErroFerramenta("Já existe um produto com esse nome. Nada foi alterado.");
-    throw e;
-  }
+  if (Object.keys(campos).length) await f.estoque.atualizarProduto(produto.id, campos);
   if (peca && args.preco_centavos) await f.estoque.atualizarPeca(peca.id, { preco_centavos: args.preco_centavos });
   const preco = args.preco_centavos;
   if (preco) {
@@ -392,9 +441,68 @@ export async function atualizarProduto(args: z.infer<typeof AtualizarProdutoArgs
   if (args.estoque_minimo !== undefined) {
     for (const p of peca ? [peca] : produto.pecas) await f.estoque.atualizarPeca(p.id, { estoque_minimo: args.estoque_minimo });
   }
+  const nomeAgora = renomeado?.para ?? produto.nome;
   return {
-    resultado: { atualizado: rotuloPeca(campos.nome ?? produto.nome, tamanho, cor), ...args },
-    efeitos: {},
+    resultado: {
+      atualizado: rotuloPeca(nomeAgora, tamanho, cor),
+      ...args,
+      ...(renomeado
+        ? {
+            renomeado,
+            instrucao: `Diga que mudou o nome de '${renomeado.de}' para '${renomeado.para}'${
+              renomeado.descricoes ? ` e acertou ${renomeado.descricoes === 1 ? "a descrição de 1 venda" : `a descrição de ${renomeado.descricoes} vendas`}` : ""
+            }. Não criou produto novo.`,
+          }
+        : {}),
+    },
+    efeitos: renomeado
+      ? { estoque: { ecos: [{ lancamentoId: null, texto: `Mudei o nome de ${renomeado.de} para ${renomeado.para}.` }], perguntas: [] } }
+      : {},
+  };
+}
+
+// --- juntar_produtos -----------------------------------------------------------
+
+export const JuntarArgs = z.object({
+  produto: Nome.describe("O produto que SAI (fica arquivado, com o histórico guardado)."),
+  com: Nome.describe("O produto que FICA e recebe as peças, vendas e o histórico."),
+  /** true só depois que a pessoa disse sim a "Juntar os dois?". */
+  confirmado: z.boolean(),
+});
+
+/** Pergunta aberta na tela que fala de um destes produtos ou das peças dele. */
+const falaDoProduto = (p: Pendencia, produto: ProdutoComPecas) =>
+  (p.dados.tipo === "preco" && p.dados.produtoId === produto.id) ||
+  (p.dados.tipo === "parecido" && p.dados.candidato.id === produto.id) ||
+  (p.dados.tipo === "contagem" && produto.pecas.some((x) => x.id === (p.dados as { pecaId: string }).pecaId));
+
+export async function juntarProdutos(args: z.infer<typeof JuntarArgs>, ctx: ContextoFerramentas): Promise<ExecucaoFerramenta> {
+  const f = await exigirProdutos(ctx);
+  const sai = produtoExistente(args.produto, f.produtos);
+  const fica = produtoExistente(args.com, f.produtos);
+  if (sai.id === fica.id) throw new ErroFerramenta("São o mesmo produto: não há o que juntar. Nada foi alterado.");
+  if (!args.confirmado) {
+    return {
+      resultado: {
+        pergunte: `Juntar '${sai.nome}' em '${fica.nome}'? As peças, as vendas e o histórico vão para '${fica.nome}', e '${sai.nome}' sai da lista. Confirma?`,
+        instrucao: "Faça exatamente esta pergunta e espere. Nada foi alterado. Só chame de novo com confirmado true se a pessoa disser sim.",
+      },
+      efeitos: {},
+    };
+  }
+  const r = await f.estoque.juntarProdutos(sai.id, fica.id);
+  if (!r) throw new ErroFerramenta("Não consegui juntar esses produtos. Nada foi alterado.");
+  await fecharAbertas(f.estoque, (p) => falaDoProduto(p, sai), () => "os produtos foram juntados");
+  return {
+    resultado: {
+      juntados: true,
+      saiu: sai.nome,
+      ficou: fica.nome,
+      vendas_acertadas: r.vendas,
+      pecas_juntadas: r.pecas,
+      instrucao: `Diga em uma frase que juntou '${sai.nome}' em '${fica.nome}' e que o histórico ficou guardado.`,
+    },
+    efeitos: { estoque: { ecos: [{ lancamentoId: null, texto: `Juntei ${sai.nome} em ${fica.nome}.` }], perguntas: [] } },
   };
 }
 
@@ -491,12 +599,40 @@ async function trocar(
   }
   if (plano.itens.some((i) => mesmaPeca(sai, i))) throw new ErroFerramenta("Isso já estava ligado a essa venda. Nada mudou.");
   const dita = (await quantidadeDitaDa(f, venda.id, atuais)) ?? quantasPecas(atuais);
-  const r = await trocarItem(f.estoque, venda, atuais, sai, plano.itens, "conversa");
+
+  // A descrição da venda ("Venda de burguer") acompanha o produto novo, se foi feita a partir do nome antigo.
+  const entram = new Set(itens.map((i) => normalizarProduto(i.produto)));
+  const doNovo = entram.size === 1 ? procurarProduto(itens[0].produto, f.produtos) : null;
+  const nomeNovo = doNovo?.tipo === "igual" ? doNovo.produto.nome : entram.size === 1 ? nomeDeProduto(itens[0].produto) : null;
+  const descricao = nomeNovo ? trocarNomeNaDescricao(venda.descricao, sai.produto_nome, nomeNovo) : venda.descricao;
+
+  const r = await trocarItem(f.estoque, venda, atuais, sai, plano.itens, "conversa", descricao !== venda.descricao ? descricao : undefined);
   if (!r) throw new ErroFerramenta("Não consegui trocar o produto dessa venda.");
   const retorno = await retornoDaVenda(r.efeitos, [{ lancamento: r.criado, plano, quantidadeDita: dita }], f);
+
+  // O produto que saiu ficou sem nenhuma venda válida nem histórico de estoque: arquiva sozinho e avisa.
+  const antigo = f.produtos.find((p) => p.id === sai.produto_id);
+  let arquivou: string | null = null;
+  if (antigo && !antigo.arquivado_em) {
+    const uso = await f.estoque.usoDoProduto(antigo.id);
+    if (semUsoNenhum(antigo, uso)) {
+      await f.estoque.atualizarProduto(antigo.id, { arquivado_em: new Date().toISOString() });
+      arquivou = antigo.nome;
+    }
+  }
+  const ecos = arquivou
+    ? [...retorno.estoque.ecos, { lancamentoId: r.criado.id, texto: `Tirei ${arquivou} da lista: não tinha mais nenhuma venda.` }]
+    : retorno.estoque.ecos;
   return {
-    resultado: { trocado: true, saiu: sai.produto_nome, venda_id: r.criado.id, ...retorno.paraIA },
-    efeitos: { corrigido: r.criado, substituiu: venda.id, estoque: retorno.estoque },
+    resultado: {
+      trocado: true,
+      saiu: sai.produto_nome,
+      venda_id: r.criado.id,
+      ...(descricao !== venda.descricao ? { descricao_nova: descricao } : {}),
+      ...(arquivou ? { produto_arquivado: arquivou, instrucao_arquivo: `Diga também que tirou '${arquivou}' da lista, porque não tinha mais nenhuma venda (o histórico fica guardado).` } : {}),
+      ...retorno.paraIA,
+    },
+    efeitos: { corrigido: r.criado, substituiu: venda.id, estoque: { ...retorno.estoque, ecos } },
   };
 }
 

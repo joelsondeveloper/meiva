@@ -130,12 +130,14 @@ export async function trocarItem(
   sai: ItemVenda,
   entram: readonly ItemNovo[],
   origem: Origem,
+  /** Nova descrição da venda (quando a antiga foi feita a partir do nome do produto que saiu). */
+  descricao?: string,
 ) {
   const trocadas = entram.reduce((s, i) => s + i.quantidade, 0);
   if (trocadas > sai.quantidade) throw new RangeError("troca maior que o item");
   const manter = (i: ItemVenda, quantidade: number) => ({ peca_id: i.peca_id, quantidade, preco_unit_centavos: i.preco_unit_centavos });
   const sobra = sai.quantidade - trocadas;
-  const r = await estoque.substituirVenda(venda.id, conteudo(venda), [
+  const r = await estoque.substituirVenda(venda.id, conteudo(venda, descricao ? { descricao } : {}), [
     ...atuais.filter((i) => i.id !== sai.id).map((i) => manter(i, i.quantidade)),
     ...(sobra > 0 ? [manter(sai, sobra)] : []),
     ...entram,
