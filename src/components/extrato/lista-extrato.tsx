@@ -340,7 +340,7 @@ function ExtratoVazio({ filtrado }: { filtrado: boolean }) {
           : "Quando você contar uma venda ou um gasto na Conversa, aparece aqui no dia certo."}
       </p>
       <Link
-        href={filtrado ? "/extrato" : "/"}
+        href={filtrado ? "/extrato" : "/conversa"}
         scroll={false}
         className="inline-flex min-h-12 items-center rounded-controle border border-borda-forte bg-superficie px-5 text-lg font-bold transition-colors duration-150 hover:bg-primaria-suave"
       >

@@ -113,7 +113,7 @@ export const HABILIDADES: readonly Habilidade[] = [
  * Ordem FIXA das abas: uma aba ligada sempre entra no mesmo lugar e nunca
  * troca de posição. "Mais" é sempre a última.
  */
-export const ORDEM_DAS_ABAS: readonly string[] = ["/", "/resumo", "/fiados", "/produtos", "/ferramentas"];
+export const ORDEM_DAS_ABAS: readonly string[] = ["/conversa", "/resumo", "/fiados", "/produtos", "/ferramentas"];
 
 const PORTA = new Map(HABILIDADES.map((h) => [h.id, h]));
 

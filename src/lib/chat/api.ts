@@ -1,3 +1,4 @@
+import { PAGINA_ACEITE, PAGINA_CONVITE } from "@/lib/auth/rotas";
 import type { ResumoDosDados } from "@/lib/conta/tipos";
 import type { PaginaExtrato } from "@/lib/extrato/extrato";
 import type { EntradaBoasVindas } from "@/lib/habilidades/boas-vindas";
@@ -62,6 +63,16 @@ export function mensagemDeErro(status: number, corpo: unknown): string {
   return "Não deu certo. Tente de novo.";
 }
 
+/**
+ * 403 do proxy com `ir`: falta o convite, ou os Termos mudaram enquanto a tela
+ * estava aberta. A pessoa vai para a tela que resolve (só essas duas). A
+ * conversa fica guardada na aba e continua lá na volta.
+ */
+function irParaOQueFalta(status: number, corpo: unknown): void {
+  if (status !== 403 || typeof corpo !== "object" || corpo === null || !("ir" in corpo)) return;
+  if (corpo.ir === PAGINA_CONVITE || corpo.ir === PAGINA_ACEITE) window.location.assign(corpo.ir);
+}
+
 export async function chamarApi<T>(url: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
@@ -73,6 +84,7 @@ export async function chamarApi<T>(url: string, init?: RequestInit): Promise<T> 
 
   const corpo: unknown = await res.json().catch(() => null);
   if (!res.ok || corpo === null) {
+    irParaOQueFalta(res.status, corpo);
     throw new ErroApi(mensagemDeErro(res.status, corpo), res.status, corpo);
   }
   return corpo as T;

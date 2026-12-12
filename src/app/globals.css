@@ -48,6 +48,11 @@
   --cor-marca: #0d5c57;
   --cor-marca-cursor: #8f5d00;
 
+  /* Ícone do app e tela de abertura: petróleo, M claro e traço âmbar-claro (iguais nos dois temas). */
+  --cor-icone: #0d5c57;
+  --cor-sobre-icone: #fdfdfb;
+  --cor-icone-cursor: #f5c04f;
+
   --cor-foco: #0d5c57;
 
   /* Bloco herói do Resumo (o único bloco de cor cheia do app). */
@@ -93,6 +98,10 @@
     --cor-marca: #edf0ee;
     --cor-marca-cursor: #f2b134;
 
+    --cor-icone: #0d5c57;
+    --cor-sobre-icone: #fdfdfb;
+    --cor-icone-cursor: #f5c04f;
+
     --cor-foco: #5cc2b7;
 
     --cor-heroi: #0f3f3b;
@@ -131,6 +140,9 @@
   --color-sobre-acento: var(--cor-sobre-acento);
   --color-marca: var(--cor-marca);
   --color-marca-cursor: var(--cor-marca-cursor);
+  --color-icone: var(--cor-icone);
+  --color-sobre-icone: var(--cor-sobre-icone);
+  --color-icone-cursor: var(--cor-icone-cursor);
   --color-foco: var(--cor-foco);
   --color-heroi: var(--cor-heroi);
   --color-sobre-heroi: var(--cor-sobre-heroi);
@@ -227,6 +239,29 @@
   --animate-trocar-icone: trocar-icone 150ms var(--ease-saida) both;
   /* Folha de ações subindo de baixo (celular); com movimento reduzido, só aparece. */
   --animate-subir-folha: subir-folha 200ms var(--ease-saida) both;
+
+  /*
+   * Abertura (components/entrada/abertura.tsx): o traço do ícone pisca como o
+   * cursor do sistema (530 ms aceso, 530 ms apagado, sem transição). A tela sai
+   * quando a página fica pronta; o teto garante que, aconteça o que acontecer,
+   * ela acaba em 1 s (850 + 150 ms), mesmo sem JavaScript.
+   */
+  --animate-cursor-da-marca: cursor-da-marca 1060ms steps(1, end) infinite;
+  --animate-abertura-teto: sumir 150ms ease 850ms both;
+  --animate-abertura-pronta: sumir 150ms ease both;
+
+  @keyframes cursor-da-marca {
+    50% {
+      opacity: 0;
+    }
+  }
+
+  @keyframes sumir {
+    to {
+      opacity: 0;
+      visibility: hidden;
+    }
+  }
 
   @keyframes aparecer {
     from {

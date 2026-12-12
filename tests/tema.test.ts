@@ -44,6 +44,7 @@ const TOKENS = [
   "entrada", "entrada-suave", "saida", "saida-suave",
   "fiado", "fiado-suave", "erro", "erro-suave", "sobre-erro",
   "marca", "marca-cursor", "veu",
+  "icone", "sobre-icone", "icone-cursor",
 ];
 
 /** Texto principal: 7:1 (AAA), que o público mais velho agradece. */
@@ -62,6 +63,9 @@ const PARES_TEXTO: [string, string][] = [
   ),
   // Logo: as letras e o I-cursor são lidos como texto ("MEIva"), na lateral (superfície) e nas páginas (fundo).
   ...["fundo", "superficie"].flatMap((f): [string, string][] => [["marca", f], ["marca-cursor", f]]),
+  // Ícone do app e tela de abertura.
+  ["sobre-icone", "icone"],
+  ["icone-cursor", "icone"],
   ["sobre-primaria", "primaria"],
   ["sobre-primaria", "primaria-forte"],
   ["sobre-acento", "acento"],
@@ -180,7 +184,7 @@ describe("componentes sem cor fixa", () => {
 });
 
 describe("manifesto do app", () => {
-  test("theme_color = --cor-superficie e background_color = --cor-fundo (tema claro)", () => {
+  test("as duas cores são o petróleo do ícone (--cor-icone), para a abertura do Android", () => {
     const cores = Object.fromEntries(
       readFileSync(MANIFESTO, "utf8")
         .split("\n")
@@ -189,8 +193,8 @@ describe("manifesto do app", () => {
         .map((m) => [m[1], m[2].toLowerCase()]),
     );
     expect(cores).toEqual({
-      theme_color: TEMAS.claro.superficie,
-      background_color: TEMAS.claro.fundo,
+      theme_color: TEMAS.claro.icone,
+      background_color: TEMAS.claro.icone,
     });
   });
 });
