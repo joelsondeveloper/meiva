@@ -11,6 +11,7 @@ import {
   type Produto,
   type ProdutoComPecas,
   type RepositorioEstoque,
+  type UsoProduto,
   PENDENCIA_SUBSTITUIDA,
   VALIDADE_PENDENCIA_MS,
 } from "./tipos";
@@ -93,6 +94,13 @@ export function criarRepositorioEstoqueSupabase(supabase: SupabaseClient, userId
       if (error) falha("salvar o produto", error);
       return (data ?? null) as Produto | null;
     },
+
+    usoDoProduto: (id) => chamar<UsoProduto>("estoque_uso_produto", { p_produto: id }, "ver o uso do produto"),
+
+    renomearProduto: (id, nome, nomeNormalizado) =>
+      chamar("estoque_renomear_produto", { p_produto: id, p_nome: nome, p_nome_normalizado: nomeNormalizado }, "mudar o nome do produto"),
+
+    juntarProdutos: (de, para) => chamar("estoque_juntar_produtos", { p_de: de, p_para: para }, "juntar os produtos"),
 
     async atualizarPeca(id, campos) {
       const { data, error } = await supabase

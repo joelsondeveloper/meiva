@@ -1,5 +1,8 @@
 import type { RepositorioMemoria } from "@/lib/agente/repositorio-memoria";
 import type { Lancamento } from "@/lib/interpreter/schema";
+import type { LancamentoSalvo } from "@/lib/lancamentos/tipos";
+import { hojeBR } from "@/lib/datas";
+import { trocarNomeNaDescricao } from "./normalizacao";
 import { aoAnular, aoChegar, aoContar, aoCorrigir, aoRestaurar, aoVender, aplicar, contadaNaCorrecao, juntarItens, podeAjustar, type Passo } from "./efeitos";
 import {
   ErroEstoque,
@@ -17,6 +20,7 @@ import {
   type Produto,
   type RefPeca,
   type RepositorioEstoque,
+  type UsoProduto,
   type VendaNova,
   PENDENCIA_SUBSTITUIDA,
   VALIDADE_PENDENCIA_MS,
@@ -255,14 +259,32 @@ export class RepositorioEstoqueMemoria implements RepositorioEstoque {
     return this.meus(this.banco.itens).filter((i) => i.lancamento_id === lancamentoId);
   }
 
+  /** Vendas válidas (não anuladas) com peças deste produto, com o lançamento. */
+  private vendasValidasDe(produtoId: string): { lancamento: LancamentoSalvo; itens: ItemGuardado[] }[] {
+    const pecas = new Set(this.meus(this.banco.pecas).filter((x) => x.produto_id === produtoId).map((x) => x.id));
+    const porVenda = new Map<string, ItemGuardado[]>();
+    for (const i of this.meus(this.banco.itens)) {
+      if (pecas.has(i.peca_id)) porVenda.set(i.lancamento_id, [...(porVenda.get(i.lancamento_id) ?? []), i]);
+    }
+    return [...porVenda].flatMap(([id, itens]) => {
+      const l = this.lancamentos.todos().find((x) => x.id === id);
+      return l && !l.anulado_em ? [{ lancamento: l, itens }] : [];
+    });
+  }
+
   async listar() {
     const pecas = this.meus(this.banco.pecas);
+    const mes = hojeBR().slice(0, 7);
     return this.meus(this.banco.produtos).map((p) => {
       const dele = pecas.filter((x) => x.produto_id === p.id).map(semDono);
       const contadas = dele.flatMap((x) => (x.contagem === null ? [] : [x.contagem]));
       // O mesmo total que estoque_produtos soma no banco.
       const total = contadas.length ? contadas.reduce((s, n) => s + n, 0) : null;
-      return { ...semDono(p), total, pecas: dele };
+      // Idem: peças de vendas válidas deste mês (pela data da venda).
+      const vendido_mes = this.vendasValidasDe(p.id)
+        .filter(({ lancamento }) => lancamento.natureza === "venda" && lancamento.data.startsWith(mes))
+        .reduce((s, { itens }) => s + itens.reduce((t, i) => t + i.quantidade, 0), 0);
+      return { ...semDono(p), total, vendido_mes, pecas: dele };
     });
   }
 
@@ -369,6 +391,80 @@ export class RepositorioEstoqueMemoria implements RepositorioEstoque {
     }
     Object.assign(p, campos);
     return semDono(p);
+  }
+
+  async usoDoProduto(id: string): Promise<UsoProduto> {
+    const vendas = this.vendasValidasDe(id);
+    const pecas = new Set(this.meus(this.banco.pecas).filter((x) => x.produto_id === id).map((x) => x.id));
+    const proprios = new Set(["contagem_inicial", "entrada", "ajuste", "devolucao"]);
+    return {
+      vendas_ativas: vendas.length,
+      primeira_venda_em: vendas.map((v) => v.lancamento.created_at).sort()[0] ?? null,
+      movimentos_proprios: this.meus(this.banco.movimentos).filter((m) => pecas.has(m.peca_id) && proprios.has(m.tipo)).length,
+    };
+  }
+
+  /** Descrição das vendas válidas que usam o produto: o nome antigo vira o novo. */
+  private async redescrever(produtoId: string, antigo: string, novo: string): Promise<number> {
+    let n = 0;
+    for (const { lancamento } of this.vendasValidasDe(produtoId)) {
+      const descricao = trocarNomeNaDescricao(lancamento.descricao, antigo, novo);
+      if (descricao !== lancamento.descricao && (await this.lancamentos.atualizar(lancamento.id, { descricao }))) n++;
+    }
+    return n;
+  }
+
+  async renomearProduto(id: string, nome: string, nomeNormalizado: string) {
+    const p = this.produto(id);
+    if (!p) return null;
+    if (!p.arquivado_em && this.meus(this.banco.produtos).some((x) => x.id !== id && !x.arquivado_em && x.nome_normalizado === nomeNormalizado)) {
+      throw new ErroNomeRepetido();
+    }
+    const antigo = p.nome;
+    Object.assign(p, { nome, nome_normalizado: nomeNormalizado });
+    return { produto: semDono(p), descricoes: await this.redescrever(id, antigo, nome) };
+  }
+
+  async juntarProdutos(deId: string, paraId: string) {
+    const de = this.produto(deId);
+    const para = this.produto(paraId);
+    if (!de || !para || de.id === para.id || de.arquivado_em || para.arquivado_em) return null;
+
+    const vendas = this.vendasValidasDe(deId).map((v) => v.lancamento.id);
+    let pecasJuntadas = 0;
+    for (const peca of this.meus(this.banco.pecas).filter((x) => x.produto_id === deId)) {
+      const alvo = this.meus(this.banco.pecas).find((x) => x.produto_id === paraId && x.tamanho === peca.tamanho && x.cor === peca.cor);
+      if (!alvo) {
+        peca.produto_id = paraId;
+        continue;
+      }
+      for (const item of this.meus(this.banco.itens).filter((i) => i.peca_id === peca.id)) {
+        const existente = this.meus(this.banco.itens).find((i) => i.lancamento_id === item.lancamento_id && i.peca_id === alvo.id);
+        if (existente) {
+          Object.assign(existente, juntarItens(existente, item));
+          existente.contada ||= item.contada;
+          this.banco.itens = this.banco.itens.filter((i) => i !== item);
+        } else {
+          item.peca_id = alvo.id;
+        }
+      }
+      for (const m of this.meus(this.banco.movimentos)) if (m.peca_id === peca.id) m.peca_id = alvo.id;
+      // A contagem é a soma dos movimentos contados: some as duas (nenhuma contada = continua sem contar).
+      alvo.contagem = alvo.contagem === null && peca.contagem === null ? null : (alvo.contagem ?? 0) + (peca.contagem ?? 0);
+      alvo.conferir ||= peca.conferir;
+      alvo.estoque_minimo ??= peca.estoque_minimo;
+      alvo.preco_centavos ??= peca.preco_centavos;
+      this.banco.pecas = this.banco.pecas.filter((x) => x !== peca);
+      pecasJuntadas++;
+    }
+    para.preco_centavos ??= de.preco_centavos;
+    para.custo_centavos ??= de.custo_centavos;
+    de.arquivado_em = this.agora();
+    for (const id of vendas) {
+      const l = this.lancamentos.todos().find((x) => x.id === id);
+      if (l) await this.lancamentos.atualizar(id, { descricao: trocarNomeNaDescricao(l.descricao, de.nome, para.nome) });
+    }
+    return { vendas: vendas.length, pecas: pecasJuntadas };
   }
 
   async atualizarPeca(id: string, campos: CamposPeca) {

@@ -20,14 +20,40 @@ function singular(palavra: string): string {
   return palavra.slice(0, -1);
 }
 
+/**
+ * Quantidade que veio grudada no nome. Lanches com "x" são NOME de produto
+ * (X-burguer, x burguer, X-salada, X-tudo, x-bacon), não multiplicação:
+ *   "2x burguer"  -> "burguer"   (o "x" colado no número é "vezes")
+ *   "2 x-salada"  -> "x-salada"  (a quantidade sai; o "x-" é do nome)
+ *   "x burguer"   -> "x burguer"
+ */
+const semQuantidade = (s: string) => s.replace(/^\d+x\s+(?=\S)/, "").replace(/^\d+\s+(?=x[\s-]\S)/, "");
+
 /** Nome para a tela: singular, com acento, primeira letra maiúscula ("calças" -> "Calça"). */
 export function nomeDeProduto(texto: string): string {
-  const nome = limpar(texto).split(" ").map(singular).join(" ").slice(0, 80);
+  const nome = semQuantidade(limpar(texto)).split(" ").map(singular).join(" ").slice(0, 80);
   return nome.charAt(0).toUpperCase() + nome.slice(1);
 }
 
-/** Chave de comparação: o nome acima, sem acento e em minúsculas. */
-export const normalizarProduto = (texto: string) => semAcento(nomeDeProduto(texto)).toLowerCase();
+/**
+ * Chave de comparação: o nome acima, sem acento e em minúsculas. "x-burguer" e
+ * "x burguer" são o mesmo produto (o hífen depois do x inicial não conta).
+ */
+export const normalizarProduto = (texto: string) =>
+  semAcento(nomeDeProduto(texto)).toLowerCase().replace(/^x-(?=\S)/, "x ");
+
+const escaparRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Troca o nome antigo pelo novo na descrição de uma venda ("Venda de burguer" ->
+ * "Venda de X burguer"). Só a palavra inteira, sem diferenciar maiúscula: a
+ * descrição que não foi feita a partir do nome antigo fica como está.
+ */
+export function trocarNomeNaDescricao(descricao: string, antigo: string, novo: string): string {
+  if (!antigo.trim() || antigo === novo) return descricao;
+  const re = new RegExp(`(?<![\\p{L}\\p{N}])${escaparRegex(antigo.trim())}(?![\\p{L}\\p{N}])`, "giu");
+  return descricao.replace(re, () => novo.trim()).slice(0, 120);
+}
 
 const TAMANHOS: Record<string, string> = {
   pp: "PP",

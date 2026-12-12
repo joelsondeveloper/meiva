@@ -4,14 +4,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { BOTAO_CONTORNO, BotaoLigarDesligar } from "@/components/habilidades/botao-ligar";
-import { IconeAvancar } from "@/components/icones";
+import { IconeAlerta, IconeAvancar } from "@/components/icones";
 import { Valor } from "@/components/valor";
 import { adicionarProduto } from "@/lib/estoque/cliente";
-import { filtrarProdutos, pecasVisiveis, situacao, type FiltroProdutos } from "@/lib/estoque/consultas";
-import { rotuloVariacao } from "@/lib/estoque/normalizacao";
+import { atencaoDoProduto, detalhesDoProduto, filtrarProdutos, variacoesDoProduto, type FiltroProdutos } from "@/lib/estoque/consultas";
 import type { ProdutoComPecas } from "@/lib/estoque/tipos";
 import { lerValorEmCentavos } from "@/lib/formatacao";
-import { BOTAO_AMBAR, Campo, Erro, quantas, Selo, useAcao } from "./comum";
+import { BOTAO_AMBAR, Campo, Erro, useAcao } from "./comum";
 
 const FILTROS: { id: FiltroProdutos; rotulo: string }[] = [
   { id: "todos", rotulo: "Todos" },
@@ -114,41 +113,50 @@ export function ConviteEstoque() {
   );
 }
 
+/**
+ * Uma linha da lista, no máximo 3 linhas de conteúdo e nenhum texto cortado
+ * (se faltar largura, o texto quebra):
+ *   1. nome e preço;
+ *   2. tamanhos e cores, se houver ("P · M · G · azul, preta");
+ *   3. com o Estoque: total de peças, o que precisa de atenção por extenso e as
+ *      vendas do mês; sem o Estoque, só as vendas do mês.
+ */
 function LinhaProduto({ produto: p, comEstoque }: { produto: ProdutoComPecas; comEstoque: boolean }) {
-  const s = situacao(p);
-  const contadas = pecasVisiveis(p).filter((x) => x.contagem !== null && (x.tamanho || x.cor));
+  const variacoes = variacoesDoProduto(p);
+  const detalhes = detalhesDoProduto(p, comEstoque);
+  const atencao = new Set(atencaoDoProduto(p));
   return (
     <Link
       href={`/produtos/${p.id}`}
       className="-mx-2 my-1 flex min-h-18 items-center gap-3 rounded-controle px-2 py-3 transition-colors duration-150 hover:bg-superficie"
     >
       <span className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className="text-lg font-bold break-words">{p.nome}</span>
-        <span className="text-texto-suave">
-          {p.preco_centavos === null ? "Sem preço guardado" : <Valor centavos={p.preco_centavos} className="text-texto" />}
+        <span className="flex flex-wrap items-baseline gap-x-3">
+          <span className="text-lg font-bold break-words">{p.nome}</span>
+          <span className="text-texto-suave">
+            {p.preco_centavos === null ? "Sem preço guardado" : <Valor centavos={p.preco_centavos} className="text-texto" />}
+          </span>
         </span>
-        {comEstoque && (
-          <>
-            <span className="text-texto-suave">{s.total === null ? "Ainda não conto as peças" : `Tem ${quantas(s.total)}`}</span>
-            {contadas.length > 0 && (
-              <span className="flex flex-wrap gap-x-3 text-texto-suave">
-                {contadas.map((x) => (
-                  <span key={x.id} className="whitespace-nowrap">
-                    {rotuloVariacao(x.tamanho, x.cor)}: <span className="numero font-bold text-texto">{x.contagem}</span>
+        {variacoes && <span className="text-texto-suave break-words">{variacoes}</span>}
+        {detalhes.length > 0 && (
+          <span className="flex flex-wrap items-center gap-x-2 text-texto-suave">
+            {detalhes.map((d, i) => (
+              <span key={d} className="flex items-center gap-2">
+                {atencao.has(d) ? (
+                  <span className="inline-flex items-center gap-1.5 font-bold text-texto">
+                    <IconeAlerta className="size-5 shrink-0 text-erro" />
+                    {d}
                   </span>
-                ))}
+                ) : (
+                  d
+                )}
+                {i < detalhes.length - 1 && <span aria-hidden="true">·</span>}
               </span>
-            )}
-            {(s.acabando || s.conferir) && (
-              <span className="flex flex-wrap gap-2">
-                {s.acabando && <Selo>Acabando</Selo>}
-                {s.conferir && <Selo>Conferir contagem</Selo>}
-              </span>
-            )}
-          </>
+            ))}
+          </span>
         )}
       </span>
-      <IconeAvancar className="size-5 text-texto-suave" />
+      <IconeAvancar className="size-5 shrink-0 text-texto-suave" />
     </Link>
   );
 }

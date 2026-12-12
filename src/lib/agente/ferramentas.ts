@@ -15,7 +15,7 @@ import { LINK_SEUS_DADOS, type Cartao } from "@/lib/habilidades/cartao";
 import { habilidade, habilidadesProntas, type IdHabilidade } from "@/lib/habilidades/catalogo";
 import type { ServicoHabilidades } from "@/lib/habilidades/servico";
 import { linkDoExtrato, MAX_BUSCA, periodoDoIntervalo } from "@/lib/extrato/filtros";
-import { semEstoqueNoBanco, type RepositorioEstoque } from "@/lib/estoque/tipos";
+import { ErroNomeRepetido, semEstoqueNoBanco, type RepositorioEstoque } from "@/lib/estoque/tipos";
 import type { RespostaEstoque } from "@/lib/estoque/textos";
 import { fecharAbertas } from "@/lib/estoque/pendencias";
 import { ErroFerramenta } from "./erro-ferramenta";
@@ -32,6 +32,8 @@ import {
   funcoesDeProdutos,
   informarContagem,
   ItemVendaArgs,
+  juntarProdutos,
+  JuntarArgs,
   planejar,
   registrarEntrada,
   resolverPendencia,
@@ -700,9 +702,16 @@ export const FERRAMENTAS = {
     executar: consultarEstoque,
   },
   atualizar_produto: {
-    descricao: "Muda nome, preço, custo ou o aviso de 'acabando' (estoque_minimo) de um produto guardado, a pedido da pessoa.",
+    descricao:
+      "Muda nome, preço, custo ou o aviso de 'acabando' (estoque_minimo) de um produto guardado. É também o jeito de CORRIGIR O NOME de um produto que a venda criou errado (novo_nome): renomeia o mesmo produto e acerta a descrição das vendas, sem criar produto novo. Pode devolver uma pergunta para fazer à pessoa (produto com histórico, ou nome que já existe).",
     args: AtualizarProdutoArgs,
     executar: atualizarProduto,
+  },
+  juntar_produtos: {
+    descricao:
+      "Junta dois produtos (o que sai vai para o que fica: peças, vendas e histórico; o que sai é arquivado). Primeiro com confirmado false; só depois do sim, true. Use quando a pessoa confirmar 'Juntar os dois?'.",
+    args: JuntarArgs,
+    executar: juntarProdutos,
   },
   arquivar_produto: {
     descricao: "Tira um produto da lista (não apaga nada). Primeiro com confirmado false; só depois do sim, true.",
@@ -832,6 +841,13 @@ export async function executarFerramenta(
     return await f.executar(args.data as never, ctx);
   } catch (e) {
     if (e instanceof ErroFerramenta) return semEfeito({ erro: e.message, ...e.extra });
+    // Nome de produto que já existe: é uma pergunta para a pessoa ("Juntar os dois?"), nunca falha interna.
+    if (e instanceof ErroNomeRepetido) {
+      return semEfeito({
+        erro: "Já existe um produto com esse nome. Nada foi alterado.",
+        instrucao: "Pergunte: \"Já existe esse produto. Juntar os dois?\" e, se a pessoa disser sim, use juntar_produtos.",
+      });
+    }
     console.error(`[agente] ferramenta ${nome} falhou`, e);
     return semEfeito({ erro: "Falha interna ao executar a ferramenta. Avise o usuário e não tente de novo." });
   }

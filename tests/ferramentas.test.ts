@@ -35,6 +35,7 @@ describe("definições", () => {
       "desfazer_lancamento",
       "desligar_habilidade",
       "informar_contagem",
+      "juntar_produtos",
       "ligar_habilidade",
       "listar_ultimos",
       "mostrar_habilidades",

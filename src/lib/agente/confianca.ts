@@ -42,6 +42,7 @@ export const FERRAMENTAS_DE_ESCRITA: ReadonlySet<string> = new Set([
   "informar_contagem",
   "atualizar_produto",
   "arquivar_produto",
+  "juntar_produtos",
   "vincular_produto",
   "resolver_pendencia",
   "ligar_habilidade",
@@ -67,6 +68,8 @@ const temErro = (resultado: unknown) => "erro" in obj(resultado);
 export function escreveuComSucesso(nome: string, resultado: unknown): boolean {
   if (!FERRAMENTAS_DE_ESCRITA.has(nome) || temErro(resultado)) return false;
   const r = obj(resultado);
+  // Só devolveu uma pergunta para a pessoa responder: nada mudou.
+  if (typeof r.pergunte === "string") return false;
   if (nome === "desligar_habilidade") return r.desligada === true;
   if (nome === "arquivar_produto") return r.arquivado === true;
   if (nome === "registrar_lancamentos") return Array.isArray(r.criados) && r.criados.length > 0;
@@ -121,10 +124,15 @@ export function notasDaGravacao(nome: string, args: unknown, resultado: unknown)
       const ecos = Array.isArray(r.no_comprovante) ? r.no_comprovante.map(String).join("; ") : "";
       return [`Gravado: contagem do estoque${ecos ? `: ${ecos}` : ""}`];
     }
-    case "atualizar_produto":
-      return [`Gravado: produto atualizado${texto(r.atualizado) ? `: ${texto(r.atualizado)}` : ""}`];
+    case "atualizar_produto": {
+      const ren = obj(r.renomeado);
+      const nomes = texto(ren.de) ? `renomeado de ${texto(ren.de)} para ${texto(ren.para)}` : `atualizado${texto(r.atualizado) ? `: ${texto(r.atualizado)}` : ""}`;
+      return [`Gravado: produto ${nomes}`];
+    }
     case "arquivar_produto":
       return [`Gravado: produto arquivado${texto(r.produto) ? `: ${texto(r.produto)}` : ""}`];
+    case "juntar_produtos":
+      return [`Gravado: produtos juntados: ${texto(r.saiu)} em ${texto(r.ficou)}`];
     case "vincular_produto":
       return [`Gravado: produto ligado ou trocado numa venda${texto(r.venda_id) ? ` (id ${idCurto(texto(r.venda_id))})` : ""}`];
     case "resolver_pendencia":
