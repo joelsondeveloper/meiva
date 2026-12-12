@@ -133,6 +133,8 @@ export type RespostaInterpret = {
   contadas?: { pecaId: string; contagem: number }[];
   /** Perguntas de estoque encerradas por esta mensagem. */
   pendencias?: { id: string; desfecho: string }[];
+  /** O que foi MESMO gravado nesta mensagem ("Gravado: venda 3 blusas R$ 50,00 ..."), só de ferramenta com sucesso. */
+  gravado?: string[];
   /** Marcos de uso depois desta mensagem (null = não deu para ler). */
   marcos?: Marcos | null;
 };

@@ -65,6 +65,7 @@ describe("POST /api/interpret", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ resposta: "Registrei.", resumo, lancamentosCriados: [salvo], cartao: null, habilidadesMudaram: false, respondidas: [], marcos: {} });
     expect(mAgente).toHaveBeenCalledWith({
+      notas: [],
       mensagens: [user("vendi 3 blusas a 50 no pix")],
       repositorio: expect.objectContaining({ userId: USUARIO_A }),
       estoque: expect.anything(),
@@ -81,6 +82,29 @@ describe("POST /api/interpret", () => {
 
     await post({ mensagens });
     expect(mAgente.mock.calls[0][0].mensagens).toEqual(mensagens.slice(-10));
+  });
+
+  test("notas: só as 8 mais recentes, aparadas, num campo à parte (não ocupam as vagas das mensagens)", async () => {
+    mAgente.mockResolvedValue({ resposta: "ok", lancamentosCriados: [], chamadas: [] });
+    mResumo.mockResolvedValue(resumo);
+    const mensagens = [user("u1"), { role: "assistant" as const, content: "a1" }, user("u2")];
+    const notas = [...Array.from({ length: 11 }, (_, i) => `Gravado: n${i}`), "  ", `  ${"x".repeat(600)}  `];
+
+    expect((await post({ mensagens, notas })).status).toBe(200);
+    const entrada = mAgente.mock.calls[0][0];
+    expect(entrada.mensagens).toEqual(mensagens);
+    expect(entrada.notas).toHaveLength(8);
+    expect(entrada.notas?.slice(0, 7)).toEqual(Array.from({ length: 7 }, (_, i) => `Gravado: n${i + 4}`));
+    expect(entrada.notas?.at(-1)).toHaveLength(500);
+  });
+
+  test("notas ausentes ou malformadas não derrubam a mensagem", async () => {
+    mAgente.mockResolvedValue({ resposta: "ok", lancamentosCriados: [], chamadas: [] });
+    mResumo.mockResolvedValue(resumo);
+    expect((await post({ mensagens: [user("oi")] })).status).toBe(200);
+    expect(mAgente.mock.calls[0][0].notas).toEqual([]);
+    expect((await post({ mensagens: [user("oi")], notas: "não é lista" })).status).toBe(200);
+    expect(mAgente.mock.calls[1][0].notas).toEqual([]);
   });
 
   test.each([
@@ -117,10 +141,11 @@ describe("POST /api/interpret", () => {
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      resposta: "Registrei, mas não consegui montar a resposta. Confira a lista abaixo.",
+      resposta: expect.stringMatching(/^Fiz isto, mas não consegui terminar: venda 3 blusas R\$\s150,00 no pix \(id 00000001\)\.$/),
       resumo,
       lancamentosCriados: [salvo],
       cartao: null, habilidadesMudaram: false, respondidas: [], marcos: {},
+      gravado: [expect.stringMatching(/^Gravado: venda 3 blusas R\$\s150,00 no pix \(id 00000001\)$/)],
     });
   });
 

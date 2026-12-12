@@ -35,14 +35,17 @@ import {
   conversaNoServidor,
   ehNota,
   historicoParaApi,
+  notasParaApi,
   lerConversa,
   limparConversa,
   encerrarPerguntas,
   marcarDesfeito,
   marcarSugestoesRespondidas,
+  novaChave,
   novoId,
   responderPergunta,
 } from "@/lib/chat/conversa";
+import { juntarNotas } from "@/lib/agente/confianca";
 import {
   lerRespostaFiado,
   mostrarBoasVindas,
@@ -105,6 +108,11 @@ export function Chat() {
   const router = useRouter();
 
   const campoRef = useRef<HTMLTextAreaElement>(null);
+  /**
+   * A mensagem que falhou e a chave dela: tentar de novo a MESMA mensagem manda a
+   * mesma chave (o servidor não grava duas vezes). Texto diferente = mensagem nova.
+   */
+  const tentativaRef = useRef<{ frase: string; chave: string } | null>(null);
   const fimRef = useRef<HTMLDivElement>(null);
 
   function mostrarResumo(novo: ResumoCaixa) {
@@ -346,8 +354,11 @@ export function Chat() {
     adicionar(doUsuario);
     setTexto("");
     setAnotando(true);
+    const chave = tentativaRef.current?.frase === frase ? tentativaRef.current.chave : novaChave();
+    tentativaRef.current = { frase, chave };
     try {
-      const res = await enviarMensagens(historicoParaApi(lerConversa()));
+      const res = await enviarMensagens(historicoParaApi(lerConversa()), chave, notasParaApi(lerConversa()));
+      tentativaRef.current = null;
       adicionar({
         id: novoId(),
         autor: "meiva",
@@ -358,6 +369,8 @@ export function Chat() {
         ...(res.cartao ? { cartao: res.cartao } : {}),
         ...(res.estoque && (res.estoque.ecos.length || res.estoque.perguntas.length) ? { estoque: res.estoque } : {}),
       });
+      // O que foi MESMO gravado (só de ferramenta com sucesso): a IA lê isto no histórico.
+      if (res.gravado?.length) anotarNota(juntarNotas(res.gravado));
       if (res.pendencias?.length) encerrarPerguntas(res.pendencias);
       for (const r of res.respondidas ?? []) marcarSugestoesRespondidas(r.habilidade, r.aceitou);
       if (res.habilidadesMudaram) router.refresh();

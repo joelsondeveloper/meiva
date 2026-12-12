@@ -182,7 +182,6 @@ describe("historicoParaApi", () => {
       { role: "user", content: "frase 1" },
       { role: "user", content: "frase 2" },
       { role: "assistant", content: "Anotei a venda de 3 blusas no pix." },
-      { role: "assistant", content: "Desfeito: 3 blusas." },
       { role: "user", content: "frase 3" },
     ]);
   });
@@ -193,5 +192,63 @@ describe("historicoParaApi", () => {
     expect(enviadas).toHaveLength(10);
     expect(enviadas[0]).toEqual({ role: "user", content: "frase 5" });
     expect(enviadas.at(-1)).toEqual({ role: "user", content: "frase 14" });
+  });
+});
+
+describe("chave de cada mensagem e nota do que foi gravado", () => {
+  test("novaChave gera uuid v4 único, também sem crypto.randomUUID (http)", async () => {
+    const m = await carregarModulo(storageFalso());
+    const re = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+    const a = m.novaChave();
+    expect(a).toMatch(re);
+    expect(m.novaChave()).not.toBe(a);
+
+    vi.stubGlobal("crypto", { getRandomValues: (b: Uint8Array) => b.fill(7) });
+    expect(m.novaChave()).toMatch(re);
+    vi.stubGlobal("crypto", undefined);
+    expect(m.novaChave()).toMatch(re);
+    vi.unstubAllGlobals();
+  });
+
+  test("a nota 'Gravado' não ocupa vaga do histórico: vai à parte, em notasParaApi", async () => {
+    const m = await carregarModulo(storageFalso());
+    m.adicionarMensagem({ id: "u1", autor: "usuario", texto: "vendi 3 blusas por 50" });
+    m.adicionarMensagem({ id: "r1", autor: "meiva", tipo: "resposta", texto: "Anotei.", lancamentos: [], desfeitos: [] });
+    m.adicionarMensagem({ id: "n1", autor: "meiva", tipo: "nota", texto: "Gravado: venda 3 blusas R$ 50,00 no pix (id 00000001)" });
+    m.adicionarMensagem({ id: "u2", autor: "usuario", texto: "cada blusa era 50" });
+
+    expect(m.historicoParaApi(m.lerConversa())).toEqual([
+      { role: "user", content: "vendi 3 blusas por 50" },
+      { role: "assistant", content: "Anotei." },
+      { role: "user", content: "cada blusa era 50" },
+    ]);
+    expect(m.notasParaApi(m.lerConversa())).toEqual(["Gravado: venda 3 blusas R$ 50,00 no pix (id 00000001)"]);
+    // A nota não aparece na conversa da tela.
+    expect(m.lerConversa().filter((x) => !m.ehNota(x))).toHaveLength(3);
+  });
+
+  test("notas não gastam as 10 vagas: a memória real continua com 10 mensagens", async () => {
+    const m = await carregarModulo(storageFalso());
+    for (let i = 1; i <= 12; i++) {
+      m.adicionarMensagem(usuario(i));
+      m.adicionarMensagem({ id: `n${i}`, autor: "meiva", tipo: "nota", texto: `Gravado: coisa ${i}` });
+    }
+    const guardadas = m.lerConversa();
+    expect(guardadas.filter((x) => !m.ehNota(x))).toHaveLength(10);
+    expect(guardadas.filter(m.ehNota)).toHaveLength(8);
+
+    const historico = m.historicoParaApi(guardadas);
+    expect(historico).toHaveLength(10);
+    expect(historico[0]).toEqual({ role: "user", content: "frase 3" });
+    expect(historico.every((h) => !h.content.startsWith("Gravado:"))).toBe(true);
+    // Só as 8 notas mais recentes, da mais antiga para a mais nova.
+    expect(m.notasParaApi(guardadas)).toEqual(Array.from({ length: 8 }, (_, i) => `Gravado: coisa ${i + 5}`));
+  });
+
+  test("notas antigas (tipo 'desfeito') também vão como nota, não como mensagem", async () => {
+    const { historicoParaApi, notasParaApi } = await carregarModulo(storageFalso());
+    const lista = [usuario(1), { id: "d1", autor: "meiva" as const, tipo: "desfeito" as const, texto: "Desfeito: 3 blusas." }];
+    expect(historicoParaApi(lista)).toEqual([{ role: "user", content: "frase 1" }]);
+    expect(notasParaApi(lista)).toEqual(["Desfeito: 3 blusas."]);
   });
 });

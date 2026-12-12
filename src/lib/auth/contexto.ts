@@ -11,6 +11,9 @@ import { criarRepositorioEstoqueSupabase } from "@/lib/estoque/repositorio-supab
 import type { RepositorioEstoque } from "@/lib/estoque/tipos";
 import { criarRepositorioHabilidadesSupabase } from "@/lib/habilidades/repositorio-supabase";
 import { criarServicoHabilidades, type ServicoHabilidades } from "@/lib/habilidades/servico";
+import { BancoMensagensMemoria, RepositorioMensagensMemoria } from "@/lib/mensagens/memoria";
+import { criarRepositorioMensagensSupabase } from "@/lib/mensagens/supabase";
+import type { RepositorioMensagens } from "@/lib/mensagens/tipos";
 import { criarRepositorioSupabase } from "@/lib/lancamentos/repository";
 import type { RepositorioLancamentos } from "@/lib/lancamentos/tipos";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -39,9 +42,12 @@ export type Contexto = {
   estoque: RepositorioEstoque;
   /** Todos os dados da pessoa de uma vez: contar, exportar, zerar e apagar. */
   conta: Conta;
+  /** Mensagens do chat já processadas (reenviar a mesma não grava de novo). */
+  mensagens: RepositorioMensagens;
 };
 
 let cotasDemo: ReturnType<typeof criarCotasMemoria> | undefined;
+const mensagensDemo = new BancoMensagensMemoria();
 
 export async function contextoDaRequisicao(): Promise<Contexto | null> {
   // Lê cookies: nunca pode virar conteúdo estático nem cache compartilhado.
@@ -62,6 +68,7 @@ export async function contextoDaRequisicao(): Promise<Contexto | null> {
       cotas: cotas.paraUsuario(USUARIO_DEMO),
       habilidades: criarServicoHabilidades(habilidades),
       conta: criarContaMemoria({ lancamentos: repo, habilidades, apagarCotas: () => cotas.limparDe(USUARIO_DEMO) }),
+      mensagens: new RepositorioMensagensMemoria(USUARIO_DEMO, mensagensDemo),
     };
   }
 
@@ -79,6 +86,7 @@ export async function contextoDaRequisicao(): Promise<Contexto | null> {
     cotas: cotasSupabase(admin, userId),
     conta: criarContaSupabase({ supabase, admin, userId, apagarCookiesDaSessao }),
     habilidades: criarServicoHabilidades(criarRepositorioHabilidadesSupabase(supabase, userId)),
+    mensagens: criarRepositorioMensagensSupabase(supabase, userId),
   };
 }
 

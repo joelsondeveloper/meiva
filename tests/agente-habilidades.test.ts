@@ -69,9 +69,11 @@ describe("agente com habilidades", () => {
   test("sem habilidades (comparador): contexto antigo, só a data", async () => {
     const { client, create } = clienteFalso(texto("ok"));
     await agente({ mensagens: [{ role: "user", content: "oi" }], dataReferencia: HOJE, repositorio: new RepositorioMemoria(), client, model: "m" });
-    expect(create.mock.calls[0][0].messages[1].content).toBe(
-      `Data de referência (hoje): ${HOJE}. Valores sempre em centavos nas ferramentas.`,
+    // A data, e depois o bloco do que está gravado no banco (vazio aqui).
+    expect(create.mock.calls[0][0].messages[1].content).toMatch(
+      new RegExp(`^Data de referência \\(hoje\\): ${HOJE}\\. Valores sempre em centavos nas ferramentas\\.\\n\\nÚltimos registros gravados \\(fonte: banco`),
     );
+    expect(create.mock.calls[0][0].messages[1].content).not.toContain("A pessoa se chama");
   });
 
   test("fiado desligado: registra o fiado normalmente e sugere a aba depois (cartão, nunca liga)", async () => {

@@ -49,7 +49,7 @@ beforeEach(async () => {
 });
 
 async function falar(frase: string, ferramenta: string, args: unknown) {
-  const respostas = [chamar(ferramenta, args), texto("Anotado.")];
+  const respostas = [chamar(ferramenta, args), texto("Certo.")];
   const create = vi.fn(async () => respostas.shift()!);
   const saida = await agente({
     mensagens: [{ role: "user", content: frase }],
