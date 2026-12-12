@@ -1,4 +1,5 @@
 import { createServerClient } from "@supabase/ssr";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import { chavePublicaSupabase, supabaseConfigurado, urlSupabase } from "./env";
 
@@ -16,14 +17,15 @@ import { chavePublicaSupabase, supabaseConfigurado, urlSupabase } from "./env";
  * token não vence (padrão do Supabase) e o cookie dura 400 dias (padrão do
  * @supabase/ssr). A pessoa só entra de novo se sair ou ficar 400 dias fora.
  *
- * Sem Supabase configurado, ou se a renovação falhar, devolve userId null:
- * na dúvida, fechado.
+ * Sem Supabase configurado, ou se a renovação falhar, devolve sessao null:
+ * na dúvida, fechado. Com sessão, devolve também o cliente com o login da
+ * pessoa, para o proxy conferir o convite e o aceite.
  */
 export async function atualizarSessao(
   request: NextRequest,
-): Promise<{ resposta: NextResponse; userId: string | null }> {
+): Promise<{ resposta: NextResponse; sessao: { userId: string; supabase: SupabaseClient } | null }> {
   let resposta = NextResponse.next({ request });
-  if (!supabaseConfigurado()) return { resposta, userId: null };
+  if (!supabaseConfigurado()) return { resposta, sessao: null };
 
   const supabase = createServerClient(urlSupabase(), chavePublicaSupabase(), {
     cookies: {
@@ -41,10 +43,10 @@ export async function atualizarSessao(
   try {
     const { data, error } = await supabase.auth.getClaims();
     const userId = !error && typeof data?.claims?.sub === "string" ? data.claims.sub : null;
-    return { resposta, userId };
+    return { resposta, sessao: userId ? { userId, supabase } : null };
   } catch (e) {
     console.error("Falha ao conferir a sessão:", e instanceof Error ? e.message : e);
-    return { resposta, userId: null };
+    return { resposta, sessao: null };
   }
 }
 

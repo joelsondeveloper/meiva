@@ -24,7 +24,7 @@ export default function Erro({ error, retry }: { error: unknown; retry: () => vo
           >
             Tentar de novo
           </button>
-          <BotaoSecundario href="/">Ir para a Conversa</BotaoSecundario>
+          <BotaoSecundario href="/conversa">Ir para a Conversa</BotaoSecundario>
         </div>
       </section>
     </Pagina>

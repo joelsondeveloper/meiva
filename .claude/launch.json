@@ -7,7 +7,12 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev"],
       "port": 3000,
-      "env": { "MEIVA_DADOS_DEMO": "1", "APP_PASSWORD": "" }
+      "env": {
+        "MEIVA_DADOS_DEMO": "1",
+        "MEIVA_CONTROLADOR_NOME": "Nome de Exemplo",
+        "MEIVA_CONTATO_EMAIL": "contato@example.test",
+        "NEXT_PUBLIC_MEIVA_WHATSAPP_AJUDA": "5511900000000"
+      }
     }
   ]
 }

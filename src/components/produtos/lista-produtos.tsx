@@ -45,7 +45,7 @@ export function ListaProdutos({ produtos, comEstoque }: { produtos: ProdutoComPe
           <p className="max-w-prose text-texto-suave">
             Conte uma venda na Conversa, como “vendi 2 blusas M a 50 no pix”. O produto e o preço ficam guardados. Não precisa cadastrar antes.
           </p>
-          <Link href="/" className={`${BOTAO_CONTORNO} mt-2 self-start`}>
+          <Link href="/conversa" className={`${BOTAO_CONTORNO} mt-2 self-start`}>
             Ir para a Conversa
           </Link>
         </section>

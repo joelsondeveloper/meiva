@@ -3,6 +3,7 @@ import { Atkinson_Hyperlegible_Next, Lexend } from "next/font/google";
 import { Suspense } from "react";
 import { Navegacao, NavegacaoReservada } from "@/components/navegacao/navegacao";
 import { NavegacaoServidor } from "@/components/navegacao/navegacao-servidor";
+import { ABERTURAS_IPHONE } from "@/lib/marca/aberturas-iphone";
 import "./globals.css";
 
 /**
@@ -28,7 +29,7 @@ const lexend = Lexend({
 });
 
 const TITULO = "MEIva: o caixa do seu negócio numa conversa";
-const DESCRICAO_CURTA = "Anote vendas, gastos e fiado escrevendo do seu jeito. A MEIva organiza o caixa do seu MEI.";
+const DESCRICAO_CURTA = "Anote vendas, gastos e fiado falando ou escrevendo. Veja quanto entrou e quem te deve. Grátis durante o teste.";
 
 /**
  * Endereço completo do site, exigido pelas tags de compartilhamento (og:image
@@ -56,16 +57,23 @@ export const metadata: Metadata = {
     template: "%s · MEIva",
   },
   description:
-    "Anote vendas, gastos e fiado escrevendo do seu jeito, como numa conversa. A MEIva organiza o caixa do seu MEI.",
+    "Anote vendas, gastos e fiado falando ou escrevendo, como numa conversa. A MEIva organiza o caixa do seu MEI.",
   applicationName: "MEIva",
   // Nome embaixo do ícone quando a pessoa adiciona o app à tela inicial do iPhone.
-  appleWebApp: { title: "MEIva" },
+  // As imagens são a tela de abertura dele (lib/marca/aberturas-iphone.ts).
+  appleWebApp: {
+    title: "MEIva",
+    startupImage: ABERTURAS_IPHONE.map(({ url, media }) => ({ url, media })),
+  },
+  // O Next escreve só "mobile-web-app-capable". O iPhone ainda pede o nome antigo para usar a tela de abertura.
+  other: { "apple-mobile-web-app-capable": "yes" },
   openGraph: {
     title: TITULO,
     description: DESCRICAO_CURTA,
     siteName: "MEIva",
     locale: "pt_BR",
     type: "website",
+    url: "/",
     images: [IMAGEM_COMPARTILHAMENTO],
   },
   twitter: {

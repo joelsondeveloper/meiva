@@ -25,7 +25,7 @@ export default function PaginaResumo({ searchParams }: PageProps<"/resumo">) {
       descricao="Como está o dinheiro do seu negócio."
       acao={
         <div className="hidden sm:block">
-          <BotaoPrincipal href="/">Anotar uma venda</BotaoPrincipal>
+          <BotaoPrincipal href="/conversa">Anotar uma venda</BotaoPrincipal>
         </div>
       }
     >
@@ -55,7 +55,7 @@ async function ConteudoResumo({ searchParams }: Pick<PageProps<"/resumo">, "sear
       <Vazio
         titulo="Nada anotado ainda"
         texto="Conte a sua primeira venda na Conversa. O resumo aparece aqui na hora."
-        acao={<BotaoSecundario href="/">Ir para a Conversa</BotaoSecundario>}
+        acao={<BotaoSecundario href="/conversa">Ir para a Conversa</BotaoSecundario>}
       />
     );
   }
@@ -88,7 +88,7 @@ async function ConteudoResumo({ searchParams }: Pick<PageProps<"/resumo">, "sear
 
         {/* No celular o botão vem depois do saldo: primeiro a pessoa vê quanto tem. */}
         <div className="sm:hidden [&>a]:w-full">
-          <BotaoPrincipal href="/">Anotar uma venda</BotaoPrincipal>
+          <BotaoPrincipal href="/conversa">Anotar uma venda</BotaoPrincipal>
         </div>
 
         <EntrouSaiu
