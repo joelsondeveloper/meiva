@@ -116,6 +116,33 @@ describe("agente", () => {
     expect(enviadas.map((m) => m.content)).toEqual(mensagens.slice(-10).map((m) => m.content));
   });
 
+  test("notas do sistema vão num bloco de contexto, sem gastar as 10 vagas do histórico", async () => {
+    const { client, create } = clienteFalso(texto("ok"));
+    const mensagens = Array.from({ length: 10 }, (_, i) => ({
+      role: (i % 2 === 0 ? "user" : "assistant") as "user" | "assistant",
+      content: `m${i}`,
+    }));
+    const notas = Array.from({ length: 10 }, (_, i) => `Gravado: venda ${i}`);
+    await agente({ mensagens, notas, repositorio: new RepositorioMemoria(), client, model: "m" });
+
+    const enviadas = create.mock.calls[0][0].messages;
+    // As 10 mensagens continuam todas lá; nenhuma nota virou mensagem do histórico.
+    expect(enviadas.filter((m) => m.role !== "system").map((m) => m.content)).toEqual(mensagens.map((m) => m.content));
+    const contexto = enviadas.filter((m) => m.role === "system")[1].content as string;
+    expect(contexto).toContain("Notas do sistema");
+    expect(contexto).toContain("- Gravado: venda 9");
+    expect(contexto).toContain("- Gravado: venda 2");
+    expect(contexto).not.toContain("- Gravado: venda 1\n");
+    expect((contexto.match(/- Gravado: venda/g) ?? []).length).toBe(8);
+  });
+
+  test("sem notas, o contexto não ganha o bloco", async () => {
+    const { client, create } = clienteFalso(texto("ok"));
+    await agente({ mensagens: [{ role: "user", content: "x" }], repositorio: new RepositorioMemoria(), client, model: "m" });
+    const contexto = create.mock.calls[0][0].messages.filter((m) => m.role === "system")[1].content as string;
+    expect(contexto).not.toContain("Notas do sistema");
+  });
+
   test("falha do modelo depois de gravar: ErroAgente carrega os criados", async () => {
     const repositorio = new RepositorioMemoria();
     // Primeira chamada registra; a segunda falha (clienteFalso fica sem respostas).

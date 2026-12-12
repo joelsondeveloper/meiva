@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { agente, ErroAgente, MAX_MENSAGENS, type SaidaAgente } from "@/lib/agente/agente";
+import { agente, ErroAgente, MAX_MENSAGENS, MAX_NOTAS, type SaidaAgente } from "@/lib/agente/agente";
 import { notasDaGravacao, textoParcial } from "@/lib/agente/confianca";
 import { contextoDaRequisicao, respostaNaoAutorizado } from "@/lib/auth/contexto";
 import { respostaLimiteDoDia } from "@/lib/cotas";
@@ -14,6 +14,8 @@ import { rateLimitInterpret, respostaLimiteExcedido } from "@/lib/rate-limit";
  * POST /api/interpret
  * Corpo: { "mensagens": [{ "role": "user", "content": "vendi 3 blusas a 50 no pix" }, ...], "chave": "<uuid>" }
  * (histórico mantido pela tela; só as últimas 10 são usadas; a última precisa ser do usuário)
+ * `notas` (opcional): o que foi gravado ou feito pela tela, até 8, num bloco de contexto à parte
+ * (as notas não gastam as 10 vagas das mensagens).
  * `chave`: um id por mensagem; a tela reenvia o MESMO ao tentar de novo a mesma mensagem.
  *
  * 200 { resposta, resumo, lancamentosCriados, cartao, habilidadesMudaram, respondidas, marcos, gravado }
@@ -55,6 +57,13 @@ const CorpoSchema = z.object({
     .max(50, "Histórico grande demais.")
     .transform((m) => m.slice(-MAX_MENSAGENS))
     .refine((m) => m.at(-1)?.role === "user", "A última mensagem precisa ser do usuário."),
+  /** Notas do sistema ("Gravado: ..."): contexto à parte, não gastam as vagas do histórico. Lenientes: nunca derrubam a mensagem. */
+  notas: z
+    .array(z.string())
+    .max(50)
+    .optional()
+    .catch(undefined)
+    .transform((n) => (n ?? []).map((s) => s.trim().slice(0, 500)).filter(Boolean).slice(-MAX_NOTAS)),
 });
 
 const erro = (mensagem: string, status: number) => Response.json({ error: mensagem }, { status });
@@ -117,6 +126,7 @@ export async function POST(request: Request): Promise<Response> {
   try {
     saida = await agente({
       mensagens: corpo.data.mensagens,
+      notas: corpo.data.notas,
       repositorio: ctx.repo,
       habilidades: ctx.habilidades,
       estoque: ctx.estoque,

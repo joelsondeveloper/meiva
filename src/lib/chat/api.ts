@@ -92,9 +92,14 @@ const json = (method: string, corpo: unknown): RequestInit => ({
  * Manda as últimas mensagens da conversa para o agente (a última é do usuário).
  * `chave` identifica ESTA mensagem: ao tentar de novo a mesma, mande a mesma
  * chave, e o servidor não grava duas vezes.
+ * `notas`: o que foi gravado ou feito pela tela; vão num bloco de contexto à parte,
+ * sem gastar as vagas das mensagens.
  */
-export const enviarMensagens = (mensagens: readonly MensagemChat[], chave?: string) =>
-  chamarApi<RespostaInterpret>("/api/interpret", json("POST", { mensagens, ...(chave ? { chave } : {}) }));
+export const enviarMensagens = (mensagens: readonly MensagemChat[], chave?: string, notas?: readonly string[]) =>
+  chamarApi<RespostaInterpret>(
+    "/api/interpret",
+    json("POST", { mensagens, ...(chave ? { chave } : {}), ...(notas?.length ? { notas } : {}) }),
+  );
 
 /**
  * Manda a gravação para virar texto. Só transcreve: o texto volta para o

@@ -35,6 +35,7 @@ import {
   conversaNoServidor,
   ehNota,
   historicoParaApi,
+  notasParaApi,
   lerConversa,
   limparConversa,
   encerrarPerguntas,
@@ -356,7 +357,7 @@ export function Chat() {
     const chave = tentativaRef.current?.frase === frase ? tentativaRef.current.chave : novaChave();
     tentativaRef.current = { frase, chave };
     try {
-      const res = await enviarMensagens(historicoParaApi(lerConversa()), chave);
+      const res = await enviarMensagens(historicoParaApi(lerConversa()), chave, notasParaApi(lerConversa()));
       tentativaRef.current = null;
       adicionar({
         id: novoId(),

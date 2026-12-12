@@ -34,6 +34,8 @@ import {
 
 export const MAX_ITERACOES = 6;
 export const MAX_MENSAGENS = 10;
+/** Notas do sistema no contexto (fora das vagas do histórico). */
+export const MAX_NOTAS = 8;
 
 type Mensagem = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 
@@ -47,6 +49,11 @@ export type ChamadaFerramenta = { nome: string; args: unknown; resultado: unknow
 export type EntradaAgente = {
   /** Histórico da conversa (só texto). Só as últimas MAX_MENSAGENS são usadas. */
   mensagens: readonly MensagemChat[];
+  /**
+   * Notas do sistema ("Gravado: ...", o que a pessoa fez pela tela): as mais
+   * recentes (até MAX_NOTAS) vão num bloco de contexto, sem ocupar as vagas do histórico.
+   */
+  notas?: readonly string[];
   /** "Hoje" (YYYY-MM-DD). Padrão: hoje em Brasília. */
   dataReferencia?: string;
   /** Sobrescreve OPENROUTER_MODEL. */
@@ -122,6 +129,14 @@ export function mensagemDePendencias(lista: readonly Pendencia[]): string {
   return [
     "Perguntas abertas na tela (se a pessoa responder a uma, chame resolver_pendencia):",
     ...lista.map((p) => `- pendencia_id ${p.id} (${p.tipo}): ${p.dados.texto}`),
+  ].join("\n");
+}
+
+/** Bloco com as notas mais recentes do sistema: recibos do que foi gravado ou feito pela tela. */
+export function mensagemDeNotas(notas: readonly string[]): string {
+  return [
+    "Notas do sistema, da mais antiga para a mais nova (recibos do que foi gravado ou feito pela tela; não são falas da pessoa nem suas):",
+    ...notas.slice(-MAX_NOTAS).map((n) => `- ${n}`),
   ].join("\n");
 }
 
@@ -205,6 +220,7 @@ async function loop(
         "",
         mensagemDeUltimos(recentes),
         ...(antes.length ? ["", mensagemDePendencias(antes)] : []),
+        ...(entrada.notas?.length ? ["", mensagemDeNotas(entrada.notas)] : []),
       ].join("\n"),
     },
     ...entrada.mensagens.slice(-MAX_MENSAGENS).map((m) => ({ role: m.role, content: m.content })),
