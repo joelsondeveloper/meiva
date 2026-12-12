@@ -3,6 +3,12 @@
 -- (peças, itens, movimentos, contagem), "vendeu N este mês" vem do banco,
 -- uso do produto e isolamento entre contas (RLS).
 --
+-- O juntar roda como a pessoa logada (role authenticated, sem DELETE nas tabelas):
+-- a função é security definer, então o teste prova que (1) o caso de peça em comum,
+-- que dispara os deletes em pecas e lancamento_itens, funciona; (2) a função não
+-- vaza para outra conta, nem com os dois produtos sendo de outra pessoa; (3) a
+-- pessoa continua sem DELETE direto e o anon não executa.
+--
 -- Como rodar: Supabase > SQL Editor > cole este arquivo inteiro > Run.
 -- (ou: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/produtos-nomes.sql)
 --
@@ -65,9 +71,23 @@ insert into public.movimentos_estoque (user_id, peca_id, tipo, quantidade, lanca
   ('aaaaaaaa-8888-4000-8000-00000000000a', 'aaaaaaaa-8011-4000-8000-00000000000a', 'venda', -1, 'aaaaaaaa-8102-4000-8000-00000000000a'),
   ('aaaaaaaa-8888-4000-8000-00000000000a', 'aaaaaaaa-8021-4000-8000-00000000000a', 'venda', -2, 'aaaaaaaa-8102-4000-8000-00000000000a');
 
--- Um produto de B, com o MESMO nome de A, para provar que as contas não se misturam.
+-- Produtos de B, um com o MESMO nome de A, para provar que as contas não se misturam.
+-- B também tem peça em comum (M nos dois) e uma venda com as duas: é o caso que dispara os deletes.
 insert into public.produtos (id, user_id, nome, nome_normalizado, preco_centavos)
-values ('bbbbbbbb-8001-4000-8000-00000000000b', 'bbbbbbbb-8888-4000-8000-00000000000b', 'Burguer', 'burguer', 9900);
+select 'bbbbbbbb-8001-4000-8000-00000000000b'::uuid, 'bbbbbbbb-8888-4000-8000-00000000000b'::uuid, 'Burguer'::text, 'burguer'::text, 9900::integer
+union all
+select 'bbbbbbbb-8002-4000-8000-00000000000b'::uuid, 'bbbbbbbb-8888-4000-8000-00000000000b'::uuid, 'Burguer 2'::text, 'burguer 2'::text, 9900::integer;
+insert into public.pecas (id, user_id, produto_id, tamanho)
+select 'bbbbbbbb-8011-4000-8000-00000000000b'::uuid, 'bbbbbbbb-8888-4000-8000-00000000000b'::uuid, 'bbbbbbbb-8001-4000-8000-00000000000b'::uuid, 'M'::text
+union all
+select 'bbbbbbbb-8021-4000-8000-00000000000b'::uuid, 'bbbbbbbb-8888-4000-8000-00000000000b'::uuid, 'bbbbbbbb-8002-4000-8000-00000000000b'::uuid, 'M'::text;
+insert into public.lancamentos (id, user_id, tipo, natureza, valor_centavos, descricao, forma_pagamento, data)
+values ('bbbbbbbb-8101-4000-8000-00000000000b', 'bbbbbbbb-8888-4000-8000-00000000000b', 'entrada', 'venda', 19800, 'combo burguer e burguer 2', 'pix',
+        (now() at time zone 'America/Sao_Paulo')::date);
+insert into public.lancamento_itens (user_id, lancamento_id, peca_id, quantidade, preco_unit_centavos, contada)
+select 'bbbbbbbb-8888-4000-8000-00000000000b'::uuid, 'bbbbbbbb-8101-4000-8000-00000000000b'::uuid, 'bbbbbbbb-8011-4000-8000-00000000000b'::uuid, 1::integer, 9900::integer, false
+union all
+select 'bbbbbbbb-8888-4000-8000-00000000000b'::uuid, 'bbbbbbbb-8101-4000-8000-00000000000b'::uuid, 'bbbbbbbb-8021-4000-8000-00000000000b'::uuid, 1::integer, 9900::integer, false;
 
 set local role authenticated;
 select set_config('request.jwt.claims',
@@ -101,7 +121,8 @@ declare
   u jsonb;
 begin
   u := public.estoque_uso_produto('aaaaaaaa-8001-4000-8000-00000000000a');
-  if (u ->> 'vendas_ativas')::integer <> 2 then raise exception 'FALHOU: Burguer tem 2 vendas ativas, veio %', u ->> 'vendas_ativas'; end if;
+  -- Não anuladas, de qualquer mês: a de hoje, o combo e a velha (a anulada não conta).
+  if (u ->> 'vendas_ativas')::integer <> 3 then raise exception 'FALHOU: Burguer tem 3 vendas ativas (qualquer mês), veio %', u ->> 'vendas_ativas'; end if;
   if (u ->> 'movimentos_proprios')::integer <> 2 then raise exception 'FALHOU: Burguer tem 2 contagens iniciais, veio %', u ->> 'movimentos_proprios'; end if;
   if (u ->> 'primeira_venda_em') is null then raise exception 'FALHOU: primeira_venda_em não deveria ser nula'; end if;
   -- Produto de B: A não enxerga nada dele.
@@ -216,14 +237,132 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
--- 5. O produto de B continua intacto
+-- 5. Sem DELETE direto, e a outra conta não é tocada pelo juntar da pessoa A
+-- ---------------------------------------------------------------------------
+-- A função é security definer, mas a pessoa continua sem DELETE nas tabelas (a 0008 tirou).
+do $$
+declare
+  v_negou boolean;
+begin
+  v_negou := false;
+  begin
+    delete from public.pecas where id = 'aaaaaaaa-8012-4000-8000-00000000000a';
+  exception when insufficient_privilege then
+    v_negou := true;
+  end;
+  if not v_negou then raise exception 'FALHOU: authenticated não deveria ter DELETE em pecas'; end if;
+
+  v_negou := false;
+  begin
+    delete from public.lancamento_itens where lancamento_id = 'aaaaaaaa-8101-4000-8000-00000000000a';
+  exception when insufficient_privilege then
+    v_negou := true;
+  end;
+  if not v_negou then raise exception 'FALHOU: authenticated não deveria ter DELETE em lancamento_itens'; end if;
+
+  -- Os dois produtos são de B: A não pode juntar (mesmo com o definer, o dono é filtrado).
+  if public.estoque_juntar_produtos('bbbbbbbb-8001-4000-8000-00000000000b', 'bbbbbbbb-8002-4000-8000-00000000000b') is not null then
+    raise exception 'FALHOU: A não pode juntar dois produtos de B';
+  end if;
+  raise notice 'ok: sem DELETE direto, e o juntar não age em produtos de outra conta';
+end;
+$$;
+
+-- O anon não executa a função.
+reset role;
+set local role anon;
+do $$
+declare
+  v_negou boolean := false;
+begin
+  begin
+    perform public.estoque_juntar_produtos('bbbbbbbb-8001-4000-8000-00000000000b', 'bbbbbbbb-8002-4000-8000-00000000000b');
+  exception when insufficient_privilege then
+    v_negou := true;
+  end;
+  if not v_negou then raise exception 'FALHOU: anon não deveria executar estoque_juntar_produtos'; end if;
+  raise notice 'ok: anon não executa o juntar';
+end;
+$$;
+
+-- B ainda está intacto depois das tentativas de A e do anon.
+reset role;
+do $$
+begin
+  if (select count(*) from public.pecas where user_id = 'bbbbbbbb-8888-4000-8000-00000000000b') <> 2
+     or (select count(*) from public.lancamento_itens where user_id = 'bbbbbbbb-8888-4000-8000-00000000000b') <> 2
+     or (select count(*) from public.produtos where user_id = 'bbbbbbbb-8888-4000-8000-00000000000b' and arquivado_em is not null) <> 0 then
+    raise exception 'FALHOU: os dados de B foram alterados pelas tentativas de A ou do anon';
+  end if;
+  if (select nome from public.produtos where id = 'bbbbbbbb-8001-4000-8000-00000000000b') <> 'Burguer' then
+    raise exception 'FALHOU: o produto de B foi alterado';
+  end if;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 6. A própria pessoa B junta os dois produtos dela (peça M em comum: dispara os deletes)
+-- ---------------------------------------------------------------------------
+set local role authenticated;
+select set_config('request.jwt.claims',
+  '{"sub":"bbbbbbbb-8888-4000-8000-00000000000b","role":"authenticated"}', true);
+
+do $$
+declare
+  r jsonb;
+  item record;
+  n integer;
+begin
+  r := public.estoque_juntar_produtos('bbbbbbbb-8001-4000-8000-00000000000b', 'bbbbbbbb-8002-4000-8000-00000000000b');
+  if r is null then raise exception 'FALHOU: B deveria conseguir juntar os próprios produtos como authenticated'; end if;
+  if (r ->> 'pecas')::integer <> 1 or (r ->> 'vendas')::integer <> 1 then raise exception 'FALHOU: resposta inesperada do juntar de B: %', r; end if;
+
+  select count(*) into n from public.pecas where produto_id = 'bbbbbbbb-8001-4000-8000-00000000000b';
+  if n <> 0 then raise exception 'FALHOU: a peça em comum de B deveria ter sido apagada, sobraram %', n; end if;
+  select count(*) into n from public.pecas where produto_id = 'bbbbbbbb-8002-4000-8000-00000000000b';
+  if n <> 1 then raise exception 'FALHOU: o produto que fica de B deveria ter 1 peça, tem %', n; end if;
+
+  -- Os dois itens da venda viraram um só (o item duplicado foi apagado): 1 + 1 = 2 peças.
+  select count(*) into n from public.lancamento_itens where lancamento_id = 'bbbbbbbb-8101-4000-8000-00000000000b';
+  if n <> 1 then raise exception 'FALHOU: a venda de B deveria ter 1 item, tem %', n; end if;
+  select * into item from public.lancamento_itens where lancamento_id = 'bbbbbbbb-8101-4000-8000-00000000000b';
+  if item.quantidade <> 2 or item.preco_unit_centavos <> 9900 then raise exception 'FALHOU: item somado de B errado: % x %', item.quantidade, item.preco_unit_centavos; end if;
+  raise notice 'ok: B junta os próprios produtos como authenticated (deletes passam pela função)';
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 7. Nada de A mudou com o juntar de B; a função é definer com search_path vazio
 -- ---------------------------------------------------------------------------
 reset role;
 do $$
 begin
+  if (select count(*) from public.pecas where user_id = 'aaaaaaaa-8888-4000-8000-00000000000a') <> 2
+     or (select count(*) from public.produtos where user_id = 'aaaaaaaa-8888-4000-8000-00000000000a' and arquivado_em is null) <> 1 then
+    raise exception 'FALHOU: o juntar de B mexeu nos dados de A';
+  end if;
   if (select nome from public.produtos where id = 'bbbbbbbb-8001-4000-8000-00000000000b') <> 'Burguer'
-     or (select arquivado_em from public.produtos where id = 'bbbbbbbb-8001-4000-8000-00000000000b') is not null then
-    raise exception 'FALHOU: o produto de B foi alterado';
+     or (select arquivado_em from public.produtos where id = 'bbbbbbbb-8001-4000-8000-00000000000b') is null then
+    raise exception 'FALHOU: o produto de B que saiu deveria estar arquivado e com o nome de antes';
+  end if;
+  if not (select p.prosecdef from pg_catalog.pg_proc p where p.oid = 'public.estoque_juntar_produtos(uuid, uuid)'::regprocedure) then
+    raise exception 'FALHOU: estoque_juntar_produtos deveria ser security definer';
+  end if;
+  if not exists (
+    select 1 from pg_catalog.pg_proc p
+     where p.oid = 'public.estoque_juntar_produtos(uuid, uuid)'::regprocedure
+       and p.proconfig @> array['search_path=""']
+  ) then
+    raise exception 'FALHOU: estoque_juntar_produtos deveria ter search_path vazio';
+  end if;
+  if has_function_privilege('anon', 'public.estoque_juntar_produtos(uuid, uuid)', 'execute')
+     or not has_function_privilege('authenticated', 'public.estoque_juntar_produtos(uuid, uuid)', 'execute')
+     or not has_function_privilege('service_role', 'public.estoque_juntar_produtos(uuid, uuid)', 'execute') then
+    raise exception 'FALHOU: execute só para authenticated e service_role';
+  end if;
+  if has_table_privilege('authenticated', 'public.pecas', 'delete')
+     or has_table_privilege('authenticated', 'public.lancamento_itens', 'delete') then
+    raise exception 'FALHOU: authenticated não deveria ter DELETE em pecas nem em lancamento_itens';
   end if;
   raise notice 'PRODUTOS NOMES OK';
 end;

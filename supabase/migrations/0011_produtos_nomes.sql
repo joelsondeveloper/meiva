@@ -16,7 +16,11 @@
 --     arquiva o outro, atomicamente. Não perde nem duplica nada: a contagem do
 --     produto que fica continua igual à soma dos movimentos contados.
 --
--- Todas security invoker, search_path vazio, filtradas pelo auth.uid() (RLS vale).
+-- Todas com search_path vazio e filtradas pelo auth.uid(). Só a estoque_juntar_produtos
+-- é security DEFINER: ela apaga linhas de public.pecas e public.lancamento_itens, e a 0008
+-- tirou o DELETE dessas tabelas de authenticated (o app nunca apaga direto). Como o definer
+-- ignora a RLS, CADA leitura e escrita dela filtra pelo dono (user_id = auth.uid()).
+-- As demais continuam security invoker (RLS vale).
 
 -- ---------------------------------------------------------------------------
 -- 1. Lista de produtos com as vendas do mês
@@ -131,6 +135,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- Troca o nome antigo pelo novo na descrição: só a palavra inteira, sem
 -- diferenciar maiúscula ("Venda de burguer" -> "Venda de X burguer").
+-- Limitação conhecida: não troca formas no plural ("blusas" quando o produto é "Blusa").
 create or replace function public.estoque__trocar_nome(p_descricao text, p_antigo text, p_novo text)
 returns text
 language sql
@@ -200,10 +205,12 @@ $$;
 -- ---------------------------------------------------------------------------
 -- 4. Juntar dois produtos
 -- ---------------------------------------------------------------------------
+-- SECURITY DEFINER (ver o cabeçalho): roda com o dono da função, sem RLS, então TODA
+-- consulta e escrita abaixo filtra por user_id = v_user (auth.uid() de quem chamou).
 create or replace function public.estoque_juntar_produtos(p_de uuid, p_para uuid)
 returns jsonb
 language plpgsql
-security invoker
+security definer
 set search_path = ''
 as $$
 declare
@@ -216,6 +223,9 @@ declare
   v_vendas  uuid[];
   v_pecas   integer := 0;
 begin
+  -- Sem pessoa logada (ex.: service_role, anon): não há dono, não há o que juntar.
+  if v_user is null then return null; end if;
+
   select * into v_de from public.produtos where id = p_de and user_id = v_user for update;
   if not found or v_de.arquivado_em is not null then return null; end if;
   select * into v_para from public.produtos where id = p_para and user_id = v_user for update;
@@ -225,7 +235,9 @@ begin
     from public.lancamento_itens i
     join public.pecas x on x.id = i.peca_id
     join public.lancamentos l on l.id = i.lancamento_id
-   where x.produto_id = p_de and i.user_id = v_user and l.anulado_em is null;
+   where x.produto_id = p_de
+     and x.user_id = v_user and i.user_id = v_user and l.user_id = v_user
+     and l.anulado_em is null;
 
   for v_peca in
     select * from public.pecas where produto_id = p_de and user_id = v_user order by criado_em, id
@@ -237,23 +249,26 @@ begin
 
     if not found then
       -- Combinação que só existe no produto que sai: a peça muda de produto.
-      update public.pecas set produto_id = p_para, atualizado_em = now() where id = v_peca.id;
+      update public.pecas set produto_id = p_para, atualizado_em = now() where id = v_peca.id and user_id = v_user;
       continue;
     end if;
 
     -- Itens das vendas: uma peça só por venda (lancamento_itens_venda_peca_unq).
     -- Se a venda já tem a peça do produto que fica, soma com o preço médio.
     for v_item in select * from public.lancamento_itens where peca_id = v_peca.id and user_id = v_user loop
-      if exists (select 1 from public.lancamento_itens where lancamento_id = v_item.lancamento_id and peca_id = v_alvo.id) then
+      if exists (
+        select 1 from public.lancamento_itens
+         where lancamento_id = v_item.lancamento_id and peca_id = v_alvo.id and user_id = v_user
+      ) then
         update public.lancamento_itens a
            set quantidade = a.quantidade + v_item.quantidade,
                preco_unit_centavos = round((a.quantidade * a.preco_unit_centavos + v_item.quantidade * v_item.preco_unit_centavos)::numeric
                                            / (a.quantidade + v_item.quantidade))::integer,
                contada = a.contada or v_item.contada
-         where a.lancamento_id = v_item.lancamento_id and a.peca_id = v_alvo.id;
-        delete from public.lancamento_itens where id = v_item.id;
+         where a.lancamento_id = v_item.lancamento_id and a.peca_id = v_alvo.id and a.user_id = v_user;
+        delete from public.lancamento_itens where id = v_item.id and user_id = v_user;
       else
-        update public.lancamento_itens set peca_id = v_alvo.id where id = v_item.id;
+        update public.lancamento_itens set peca_id = v_alvo.id where id = v_item.id and user_id = v_user;
       end if;
     end loop;
 
@@ -267,9 +282,9 @@ begin
            estoque_minimo = coalesce(estoque_minimo, v_peca.estoque_minimo),
            preco_centavos = coalesce(preco_centavos, v_peca.preco_centavos),
            atualizado_em = now()
-     where id = v_alvo.id;
+     where id = v_alvo.id and user_id = v_user;
 
-    delete from public.pecas where id = v_peca.id;
+    delete from public.pecas where id = v_peca.id and user_id = v_user;
     v_pecas := v_pecas + 1;
   end loop;
 
@@ -277,8 +292,8 @@ begin
      set preco_centavos = coalesce(preco_centavos, v_de.preco_centavos),
          custo_centavos = coalesce(custo_centavos, v_de.custo_centavos),
          atualizado_em = now()
-   where id = p_para;
-  update public.produtos set arquivado_em = now(), atualizado_em = now() where id = p_de;
+   where id = p_para and user_id = v_user;
+  update public.produtos set arquivado_em = now(), atualizado_em = now() where id = p_de and user_id = v_user;
 
   -- A descrição das vendas que foi feita a partir do nome que saiu passa a usar o que ficou.
   update public.lancamentos l
@@ -288,6 +303,10 @@ begin
   return jsonb_build_object('vendas', cardinality(v_vendas), 'pecas', v_pecas);
 end;
 $$;
+
+-- A função roda como dono: ninguém além de pessoas logadas e do servidor pode chamar.
+revoke all on function public.estoque_juntar_produtos(uuid, uuid) from public, anon;
+grant execute on function public.estoque_juntar_produtos(uuid, uuid) to authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
 -- 5. Quem pode executar: só pessoas logadas (e o servidor); anon nada
