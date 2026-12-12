@@ -1,96 +1,64 @@
-# Privacidade na MEIva
+# Termos, privacidade e aceite
 
-> **Rascunho** para a futura página pública. Antes de publicar: revisar com
-> quem entende de LGPD, preencher o que está entre colchetes e conferir as
-> políticas dos serviços citados.
+Os textos públicos ficam no código, para o que a pessoa lê ser sempre o que foi
+publicado junto com o app:
 
-A MEIva é o caixa do seu negócio numa conversa. Ela só anota o que você conta.
-Ela não mexe no seu dinheiro e não se liga ao seu banco.
+| O quê | Onde |
+| --- | --- |
+| Termos de uso | `src/app/termos/page.tsx` → `/termos` |
+| Política de Privacidade | `src/app/privacidade/page.tsx` → `/privacidade` |
+| Resumo e caixa de aceite | `src/app/aceite/` → `/aceite` |
+| Versão e data de cada texto | `src/lib/legal/versoes.ts` |
+| Quem aceitou o quê, e quando | tabela `public.aceites` (migração 0012) |
 
-## O que o app guarda
+Nome do responsável, e-mail e WhatsApp vêm de variáveis de ambiente
+([auth/configuracao.md](auth/configuracao.md), parte 4). Sem elas, o item some
+da página em produção e aparece como "Falta preencher…" no `npm run dev`.
+**Preencha as três antes de divulgar o app:** sem um canal de contato, a
+política não cumpre o art. 9º da LGPD.
 
-- **Sua conta:** o e-mail e os dados básicos que o Google informa quando você
-  entra (como nome e foto).
-- **Convite:** o seu e-mail na lista de quem pode usar o teste.
-- **Suas anotações:** o que foi (venda, gasto, fiado…), o valor, a forma de
-  pagamento, a data e, no fiado, o nome do cliente. Uma anotação anulada ou
-  corrigida continua guardada, riscada, para você conferir.
-- **Seu jeito de usar:** o nome e o que você vende (se contou), as funções que
-  ligou, as sugestões que a MEIva fez e o que você respondeu, e seus primeiros
-  passos no app.
-- **Uso do dia:** quantas mensagens e áudios você mandou, para respeitar o
-  limite diário.
+## Mudar um texto
 
-## O que fica só no seu aparelho
+1. Edite a página.
+2. Mudou o sentido (dado novo, empresa nova, regra nova)? Em
+   `src/lib/legal/versoes.ts`, troque `versao` e `data` e escreva em `mudancas`
+   o que mudou, em frases curtas.
+3. No próximo acesso, todo mundo vê a tela de aceite de novo, com "O que
+   mudou", e só volta a usar o app depois de aceitar.
 
-- A conversa na tela (as últimas mensagens), até você fechar a aba ou sair.
-- A sua chave Pix, usada na mensagem de cobrança. Ela nunca vai para o
-  servidor.
-- O que mantém você logado (cookies).
+Correção de digitação não muda a versão.
 
-## Áudio
+## Antes de divulgar: revisão
 
-**O áudio não é guardado.** A gravação vai para o servidor, é enviada a um
-serviço de transcrição só para virar texto e é descartada. O texto aparece no
-campo para você conferir. Só vira anotação se você tocar em Enviar.
+Os dois textos são um ponto de partida honesto sobre o que o app faz hoje. **Não
+passaram por advogado.** Cada ponto que precisa de revisão está marcado no código
+com `REVISAR (advogado)` (não aparece na página):
 
-## Quem mais recebe dados
+- enquadramento como agente de tratamento de pequeno porte;
+- bases legais, e a guarda do registro de aceite;
+- transferência internacional: qual mecanismo vale para cada empresa;
+- prazos de cópias de segurança e de registros técnicos;
+- papéis no tratamento do nome dos clientes do fiado;
+- limite de responsabilidade, encerramento e foro, nos Termos.
 
-Para o app funcionar, usamos outras empresas:
+E para conferir nos painéis, porque o texto depende disso:
 
-- **Supabase:** guarda a conta e as anotações.
-- **Vercel:** hospeda o app.
-- **Google:** confirma quem você é na hora de entrar.
-- **OpenRouter** e o fornecedor do modelo de inteligência artificial: recebem
-  as mensagens da conversa e o que for preciso das suas anotações para
-  responder, e o áudio para transcrever. [Conferir e informar por quanto tempo
-  cada um guarda o que recebe.]
+- **Supabase → Project Settings → General → Region:** em que país fica o banco.
+  O texto diz "outros países"; melhor dizer qual.
+- **Supabase → plano:** por quantos dias ficam as cópias de segurança (o texto
+  diz até 30).
+- **OpenRouter → Settings → Privacy:** bloquear fornecedores que treinam com os
+  dados. Se der, deixar só os que não guardam o que recebem.
 
-Cada pessoa só enxerga o próprio caixa.
+Outra política que cite os mesmos fatos: a tela "Seus dados"
+(`src/components/conta/seus-dados.tsx`) e a resposta do agente sobre apagar
+dados. Mudou um, confira os outros.
 
-## Baixar seus dados
+## Um pedido sobre dados chegou. E agora?
 
-Em **Mais > Seus dados**, escolha uma das opções e toque em **Baixar meus dados
-antes**. Você recebe uma planilha (CSV) com todas as suas anotações. Baixar não
-apaga nada.
-
-## Começar do zero
-
-Apaga tudo o que você anotou e o seu jeito de usar o app, mas **mantém a conta**
-e o contador de uso do dia.
-
-1. Abra **Mais > Seus dados** e toque em **Começar do zero**.
-2. Leia o que será apagado e toque em **Continuar**.
-3. Toque em **Sim, apagar tudo**.
-
-Depois disso o app mostra as boas-vindas, como no primeiro dia. Só o contador
-de uso do dia continua: começar do zero não renova o limite diário.
-
-## Apagar a conta
-
-Apaga a conta e todos os dados dela.
-
-1. Abra **Mais > Seus dados** e toque em **Apagar minha conta**.
-2. Leia o que será apagado e toque em **Continuar**.
-3. Toque em **Sim, apagar tudo**.
-
-Você sai do app e vê a mensagem "Sua conta foi apagada."
-
-- **O seu e-mail continua na lista de convidados**, para você poder voltar um
-  dia como pessoa nova. Para sair também dessa lista, fale com a gente:
-  [contato].
-- Se você usava o app em outro aparelho, a sessão dele para de funcionar em
-  pouco tempo. A conversa que estava na tela daquele aparelho e a chave Pix
-  guardada nele só somem quando você sair ou limpar os dados do navegador.
-
-**Isso não tem volta.** Pelo chat nada é apagado: a MEIva só mostra onde fica.
-
-## Cópias de segurança e registros técnicos
-
-[Conferir e informar: por quanto tempo as cópias de segurança do banco e os
-registros de erro dos serviços acima ainda podem conter dados depois que você
-apaga.]
-
-## Fale com a gente
-
-[Nome do responsável e canal de contato para pedidos sobre dados.]
+- **Ver ou levar os dados:** a pessoa baixa em **Mais > Seus dados** (planilha CSV).
+- **Apagar:** ela mesma apaga no mesmo lugar. Se não consegue entrar, apague o
+  usuário em Supabase → Authentication → Users (some tudo junto).
+- **Sair da lista de convidados:**
+  `delete from public.convidados where email = lower('…');`
+- Confirme antes que é a própria pessoa: o pedido tem que vir do e-mail da conta.

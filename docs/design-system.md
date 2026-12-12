@@ -151,10 +151,24 @@ Algumas telas são **funções extras** (no código, "habilidades"; na tela, nun
 - **Mais ferramentas (`/ferramentas`):** Funções (lista com Ligar/Desligar), **Sugestões da MEIva** (interruptor `role="switch"` com o estado escrito ao lado: "Ligadas"/"Desligadas"), Seus primeiros passos ("Ver meus marcos" mostra o cartão de novo e leva à Conversa) e Sair.
 - Screenshots em `docs/screenshots/habilidades/` (320, 390 e 1280px, claro e escuro).
 
+## Antes de usar: página inicial, convite e aceite
+
+A entrada é curta: página inicial → Google → (convite) → aceite → conversa. Sem carrossel e sem pedir permissão de nada aqui.
+
+- **Página inicial (`/`, pública):** uma tela só. Ícone do app **em cima** do nome (nunca lado a lado: guia da marca), a frase da marca como título, três linhas com ícone, o selo "Grátis durante o teste", "Entrar com Google" em âmbar, "Precisa de ajuda? Fale no WhatsApp" e, no rodapé, Termos e Privacidade. No computador, a apresentação fica à esquerda e a entrada num bloco à direita. Com sessão, o servidor manda direto para a Conversa.
+- **Dentro do WhatsApp, Instagram etc.:** antes do botão do Google, o bloco "Para entrar, abra no navegador" com dois passos, o desenho dos três pontinhos como a pessoa vê no celular dela (em pé no Android, deitados no iPhone) e "Copiar link". Aí o âmbar é do "Copiar link", e o Google fica neutro. Se a cópia falhar, o link aparece num campo, já selecionado.
+- **Abertura:** o ícone grande sobre petróleo, com o traço piscando. Só no primeiro acesso do aparelho; ver Movimento.
+- **Convite (`/convite`):** título "Digite o código do convite", campo de 64px com letras de 24px em negrito e maiúsculas, que aceita colar o código ou o link inteiro. Erro em caixa com `role="alert"`, ligado ao campo, e o texto digitado continua lá. Embaixo, "Não tenho código: fale comigo no WhatsApp" e a conta que entrou, com Sair (quem entrou com a conta errada precisa de saída).
+- **Aceite (`/aceite`):** "Antes de começar", cinco itens com ícone, os links dos textos completos e a caixa **sempre desmarcada**, com a linha inteira tocável. "Continuar" fica sem cor até marcar, mas continua alcançável (`aria-disabled`), com "Marque a caixa acima para continuar." embaixo; tocar nele antes da hora leva o foco para a caixa. Ler os textos e voltar mantém a caixa como estava. Quando a versão muda, o título vira "Os termos mudaram" e "O que mudou" vem primeiro.
+- **Termos e Privacidade:** uma coluna de leitura (até 672px), versão e data no topo, "Voltar" em cima e embaixo, que leva para a tela de onde a pessoa veio.
+- Screenshots em `docs/screenshots/entrada/` (320, 390 e 1280px, claro e escuro).
+
 ## Entrar e sair
 
+- **Para que serve agora:** quem saiu, quem teve erro no Google e quem abriu uma página sem estar logado. Quem chega pela primeira vez entra pela página inicial. Também mostra o aviso do navegador embutido, a ajuda e os textos legais.
+
 - **Tela `/entrar`:** uma coluna estreita no meio (até 448px), a marca em cima (32px de altura), a frase da marca e um bloco de superfície com o formulário. Sem barra de abas.
-- **No beta (só Google):** título "Entrar", uma frase, e "Continuar com Google" como **botão principal da tela** (âmbar, 56px), com um "G" em traço na cor do texto (sem as cores da marca Google). Embaixo, "A MEIva está em teste fechado: só entra quem recebeu convite."
+- **No beta (só Google):** título "Entrar", uma frase, e "Continuar com Google" como **botão principal da tela** (âmbar, 56px), com um "G" em traço na cor do texto (sem as cores da marca Google). Embaixo, "A MEIva está em teste: para usar, você precisa de um código de convite."
 - **Com o código por e-mail ligado (`MEIVA_LOGIN_EMAIL`):** primeiro passo com "Seu e-mail" (`type=email`, `inputmode=email`, `autocomplete=email`) e "Receber código" em âmbar; "ou" entre dois traços; "Continuar com Google" com contorno, neutro. Segundo passo: "Digite o código", o e-mail em negrito, um campo só para os 6 números (`inputmode=numeric`, `autocomplete="one-time-code"`, aceita colar com espaço ou texto junto, entra sozinho ao completar 6), "Entrar" em âmbar, "Pedir outro código" com espera de 60 s visível ("Pedir outro código em 0:42") e "Trocar o e-mail".
 - **Mensagens:** "Enviamos um código de 6 dígitos para seu e-mail." · "Código errado ou vencido. Peça um novo." · "Este e-mail ainda não foi liberado para o teste." (igual para qualquer e-mail fora da lista) · "Muitas tentativas seguidas. Espere um minuto e tente de novo." Erros em caixa com borda de erro e `role="alert"`; ao trocar de passo, o foco vai para o campo do código ou para o título.
 - **Sair:** no fim da tela **Mais ferramentas** (`/ferramentas`), com ícone de porta e a palavra "Sair", 48px. Saiu do topo do Resumo e dos Fiados e do pé da barra lateral: um lugar só, igual no celular e no computador. Sair limpa a conversa da aba e a chave Pix do aparelho.
@@ -166,6 +180,7 @@ O movimento só aparece em resposta a uma ação da pessoa e dura pouco.
 
 | O quê | Anima? | Como |
 | --- | --- | --- |
+| Abertura (primeiro acesso do aparelho) | sim | o traço do ícone pisca como o cursor do sistema: 530ms aceso, 530ms apagado, sem transição. Sai em 150ms assim que a página está pronta; o teto de 1 s é do CSS e vale mesmo sem JavaScript. Com reduced-motion, ou sem localStorage, não aparece |
 | Mensagem entrando | sim | aparece e sobe 6px, 180ms, ease-out forte (`animate-entrar`) |
 | Lançamento entrando (comprovante) | sim | as linhas entram uma depois da outra, 50ms entre elas |
 | Desfazer | sim | a linha fica cinza e riscada, transição de cor de 200ms |
@@ -183,7 +198,7 @@ O movimento só aparece em resposta a uma ação da pessoa e dura pouco.
 
 `prefers-reduced-motion: reduce`: sai o que desloca ou escala (subir, apertar, barras, traço da aba); ficam fade e troca de cor, que mostram o que mudou (`globals.css`).
 
-Proposta para a semana 2 (não implementada): o traço do ícone pisca na tela de carregamento (a única animação contínua, porque informa "estou esperando"), e o campo vazio usa o cursor do próprio sistema pintado de âmbar (`caret-color`). Detalhes e o comportamento com `prefers-reduced-motion` no [guia da marca](marca/guia.md#animação-do-cursor-opcional-fica-para-a-semana-2).
+O traço do ícone piscando na abertura é a animação da marca. Pintar de âmbar o cursor do campo vazio (`caret-color`) segue só como proposta, no [guia da marca](marca/guia.md#animação-do-cursor).
 
 ## Textos
 
