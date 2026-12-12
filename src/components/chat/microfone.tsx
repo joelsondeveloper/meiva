@@ -38,6 +38,8 @@ export function useGravador({ onTexto }: Opcoes) {
   /** true quando a gravação deve ser jogada fora (saiu da tela). */
   const descartar = useRef(false);
   const pedido = useRef<AbortController | null>(null);
+  /** Muda a cada gravação e ao sair da tela: permissão que chega atrasada não liga o microfone. */
+  const vez = useRef(0);
   const onTextoRef = useRef(onTexto);
   useEffect(() => {
     onTextoRef.current = onTexto;
@@ -79,14 +81,21 @@ export function useGravador({ onTexto }: Opcoes) {
     }
 
     setFase("pedindo");
+    const minhaVez = ++vez.current;
     let microfone: MediaStream;
     try {
       microfone = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
     } catch (e) {
+      if (minhaVez !== vez.current) return;
       setErro(mensagemErroMicrofone(e));
       setFase("parado");
+      return;
+    }
+    // Saiu da tela com o pedido aberto e só depois tocou em Permitir: solta na hora.
+    if (minhaVez !== vez.current) {
+      microfone.getTracks().forEach((t) => t.stop());
       return;
     }
 
@@ -154,10 +163,13 @@ export function useGravador({ onTexto }: Opcoes) {
   useEffect(
     () => () => {
       descartar.current = true;
+      vez.current++;
       pedido.current?.abort();
       const g = gravador.current;
       if (g && g.state !== "inactive") g.stop();
       soltarMicrofone();
+      // O Next guarda o estado da tela ao navegar: sem isto, a volta mostraria "Gravando…" parado.
+      setFase("parado");
     },
     [soltarMicrofone],
   );
