@@ -115,21 +115,22 @@ async function rodar(model: string | undefined, c: Conversa): Promise<string[]> 
   const problemas: string[] = [];
   const { base, repositorio, estoque, servico } = await prepararConta(Boolean(c.estoque));
   const historico: MensagemChat[] = [];
+  const notas: string[] = [];
   let ultima = "";
 
   for (const turno of c.turnos) {
     historico.push({ role: "user", content: turno });
     let saida: SaidaAgente;
     try {
-      saida = await agente({ mensagens: historico, dataReferencia: DATA, model, repositorio, estoque, habilidades: servico });
+      saida = await agente({ mensagens: historico, notas, dataReferencia: DATA, model, repositorio, estoque, habilidades: servico });
     } catch (e) {
       problemas.push(`erro no turno "${turno}": ${e instanceof Error ? e.message : e}`);
       break;
     }
     ultima = saida.resposta;
-    // Como a tela: o texto e, depois, a nota do que foi mesmo gravado.
+    // Como a tela: o texto no histórico e a nota do que foi mesmo gravado à parte.
     historico.push({ role: "assistant", content: saida.resposta });
-    if (saida.gravado?.length) historico.push({ role: "assistant", content: juntarNotas(saida.gravado) });
+    if (saida.gravado?.length) notas.push(juntarNotas(saida.gravado));
 
     // Conferência de fora: a resposta final não pode afirmar o que não está respaldado.
     const turnoEstado = {
