@@ -162,6 +162,7 @@ proxy.ts (sessão) ─▶ rate limit ─▶ agente (LLM via OpenRouter, function
 - O provedor de transcrição recebe o áudio para processar. Confira a política
   de retenção do OpenRouter e do provedor do modelo antes de ir para produção
   com clientes reais, e cite isso na política de privacidade do app.
+- No primeiro toque, uma folha explica o pedido antes de o navegador perguntar.
 - O microfone só liga depois que a pessoa toca no botão e permite no
   navegador, e é desligado assim que a gravação termina.
 - Para comparar modelos com gravações reais: `npm run comparar-audio` (os

@@ -67,11 +67,13 @@ import { CartaoMarcos } from "./cartoes";
 import { RoteiroBoasVindas } from "./roteiro-boas-vindas";
 import { ExtratoHoje } from "./extrato-hoje";
 import { FolhaAcoes } from "./folha-acoes";
+import { FolhaExplicarMicrofone, FolhaLiberarMicrofone } from "./folhas-microfone";
 import { juntarAoCampo } from "@/lib/chat/audio";
 import { BolhaAnotando, BolhaMensagem } from "./mensagens";
 import type { Toque } from "./perguntas";
 import { AvisoAcimaDoCampo, BotaoDoCampo, StatusNoCampo, acaoDoBotao, useGravador } from "./microfone";
 import { PainelCaixa } from "./painel-caixa";
+import { CartaoInstalar } from "@/components/instalar/cartao-instalar";
 
 const MAX_CARACTERES = 500;
 /** O contador só aparece perto do limite, para não poluir a tela. */
@@ -303,9 +305,10 @@ export function Chat() {
   // O resumo chegando aumenta o último comprovante ("Caixa de hoje agora"): rola de novo nessa hora.
   const ultimaId = mensagens.at(-1)?.id;
   const temResumo = resumo !== null;
+  const temVisao = visao !== null;
   useEffect(() => {
     fimRef.current?.scrollIntoView({ block: "end" });
-  }, [ultimaId, anotando, temResumo, dia?.length, passoRoteiro]);
+  }, [ultimaId, anotando, temResumo, temVisao, dia?.length, passoRoteiro]);
 
   function preencher(frase: string) {
     setTexto(frase);
@@ -325,6 +328,7 @@ export function Chat() {
   const gravacao = useGravador({
     onTexto: (falado) => preencher(juntarAoCampo(campoRef.current?.value ?? "", falado, MAX_CARACTERES)),
   });
+  const [liberando, setLiberando] = useState(false);
   const gravandoOuTranscrevendo = gravacao.fase !== "parado";
   const statusNoCampo = gravacao.fase === "gravando" || gravacao.fase === "transcrevendo";
   const acao = acaoDoBotao(gravacao.fase, texto);
@@ -493,6 +497,13 @@ export function Chat() {
   const vazio = visiveis.length === 0 && !anotando && dia !== null && !temDia && visao !== null && !roteiroNaTela;
   const mostrarMarcos = visao !== null && !visao.legado && concluida && !visao.perfil.marcos.escondido;
   const fiadoLigado = visao?.habilidades.find((h) => h.id === "fiado")?.ligada ?? false;
+  /** A última resposta espera um toque da pessoa: o convite para instalar fica para depois. */
+  const ultima = visiveis.at(-1);
+  const temPergunta =
+    ultima?.autor === "meiva" &&
+    ultima.tipo === "resposta" &&
+    ((ultima.cartao?.tipo === "sugestao" && ultima.cartao.resposta === null) ||
+      Boolean(ultima.estoque?.perguntas.some((p) => p.resposta === null)));
   const placeholder = passoRoteiro === 2 ? "Escreva seu nome…" : passoRoteiro === 3 ? "Escreva o que você vende…" : "Escreva aqui…";
   /** Estado de cada lançamento de hoje (anulado ou não), para o comprovante acompanhar o extrato. */
   const anuladoNoDia = new Map((dia ?? []).map((l) => [l.id, Boolean(l.anulado_em)]));
@@ -596,6 +607,12 @@ export function Chat() {
               )}
             </div>
           )}
+          {/* key: a cada mensagem nova, a resposta ao convite dá lugar à conversa. */}
+          <CartaoInstalar
+            key={ultimaId ?? "sem-conversa"}
+            primeiraVenda={concluida && Boolean(visao.perfil.marcos.primeira_venda)}
+            calado={anotando || temPergunta}
+          />
           <div ref={fimRef} />
         </main>
 
@@ -608,7 +625,7 @@ export function Chat() {
           <label htmlFor="mensagem" className="sr-only">
             O que aconteceu no caixa?
           </label>
-          <AvisoAcimaDoCampo fase={gravacao.fase} erro={gravacao.erro} />
+          <AvisoAcimaDoCampo fase={gravacao.fase} erro={gravacao.erro} onLiberar={() => setLiberando(true)} />
           <div className="flex items-end gap-2">
             <div className="min-w-0 flex-1">
               {statusNoCampo && (
@@ -651,6 +668,12 @@ export function Chat() {
         <PainelCaixa resumo={resumo} erro={erroResumo} onTentarDeNovo={() => void recarregarResumo()} />
       </aside>
 
+      <FolhaExplicarMicrofone
+        aberta={gravacao.explicando}
+        onContinuar={gravacao.continuar}
+        onAgoraNao={gravacao.agoraNao}
+      />
+      <FolhaLiberarMicrofone aberta={liberando} onFechar={() => setLiberando(false)} />
       <FolhaAcoes
         lancamento={escolhido}
         onFechar={() => setEscolhido(null)}

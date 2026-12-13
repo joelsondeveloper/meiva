@@ -4,6 +4,29 @@ import { limparConversa } from "./conversa";
 export const PREFIXO_STORAGE = "meiva:";
 
 /**
+ * Lê uma anotação deste aparelho. null = nada guardado; undefined = o navegador
+ * não deixa guardar (modo privado, bloqueado). Quem pergunta "já mostrei isto?"
+ * precisa saber a diferença: sem storage, a resposta nunca vai ficar guardada.
+ */
+export function lerDoAparelho(chave: string): string | null | undefined {
+  try {
+    return window.localStorage.getItem(chave);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Guarda uma anotação neste aparelho. false = o navegador não deixou. */
+export function guardarNoAparelho(chave: string, valor: string): boolean {
+  try {
+    window.localStorage.setItem(chave, valor);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Depois de zerar ou apagar a conta: tira deste aparelho tudo o que o app
  * guardou (conversa da aba, chave Pix da cobrança e o que vier com o mesmo prefixo).
  */

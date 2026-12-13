@@ -6,6 +6,7 @@ import { BotaoSair } from "@/components/auth/botao-sair";
 import { SeusDados } from "@/components/conta/seus-dados";
 import { LinkTexto } from "@/components/entrada/link-texto";
 import { IconeMarco } from "@/components/icones";
+import { SecaoInstalar } from "@/components/instalar/secao-instalar";
 import { PAGINA_PRIVACIDADE, PAGINA_TERMOS } from "@/lib/auth/rotas";
 import { salvarPreferencias, textoDoErro } from "@/lib/chat/api";
 import { marcosFeitos } from "@/lib/habilidades/marcos";
@@ -15,7 +16,8 @@ import { BOTAO_CONTORNO, BotaoLigarDesligar, EstadoLigada } from "./botao-ligar"
 
 /**
  * Conteúdo do menu "Mais": as funções prontas com Ligar/Desligar, o
- * interruptor "Sugestões da MEIva", "Ver meus marcos", "Sair" e, no fim,
+ * interruptor "Sugestões da MEIva", "Ver meus marcos", "Colocar na tela
+ * inicial", "Sair" e, no fim,
  * "Seus dados" (começar do zero e apagar a conta).
  */
 export function PainelFerramentas({ inicial }: { inicial: Visao }) {
@@ -137,6 +139,8 @@ export function PainelFerramentas({ inicial }: { inicial: Visao }) {
           </button>
         </section>
       )}
+
+      <SecaoInstalar />
 
       {erro && (
         <p role="alert" className="text-erro">

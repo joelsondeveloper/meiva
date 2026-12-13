@@ -336,6 +336,33 @@ export const IconePontosDeitados = (p: P) => (
   </Icone>
 );
 
+/** Compartilhar do iPhone: quadrado com a seta para cima. Para o passo a passo de instalar. */
+export const IconeCompartilhar = (p: P) => (
+  <Icone {...p}>
+    <path d="M12 15V3" />
+    <path d="M8 6.5 12 3l4 3.5" />
+    <path d="M8 10H6a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1h-2" />
+  </Icone>
+);
+
+/** "Adicionar à Tela de Início" do iPhone: quadrado com "+". */
+export const IconeAdicionar = (p: P) => (
+  <Icone {...p}>
+    <rect x="4" y="4" width="16" height="16" rx="4" />
+    <path d="M12 8.5v7" />
+    <path d="M8.5 12h7" />
+  </Icone>
+);
+
+/** Celular com um ícone na tela. */
+export const IconeCelular = (p: P) => (
+  <Icone {...p}>
+    <rect x="6" y="2.5" width="12" height="19" rx="2.5" />
+    <rect x="9.5" y="6.5" width="5" height="5" rx="1.2" />
+    <path d="M11 18.5h2" />
+  </Icone>
+);
+
 /** Só o "v" de marcado, para caixas de marcar. */
 export const IconeMarcado = (p: P) => (
   <Icone {...p} strokeWidth={3}>

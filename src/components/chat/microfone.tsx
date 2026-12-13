@@ -12,10 +12,15 @@ import {
   escolherTipoGravacao,
   formatarTempo,
   mensagemErroMicrofone,
+  podeSerPermissao,
 } from "@/lib/chat/audio";
 import { textoDoErro, transcreverAudio } from "@/lib/chat/api";
+import { devoExplicarMicrofone, marcarMicrofoneExplicado } from "@/lib/chat/permissao-microfone";
 
 export type FaseGravacao = "parado" | "pedindo" | "gravando" | "transcrevendo";
+
+/** O que deu errado; `liberar` = vale oferecer o passo a passo da permissão. */
+export type ErroGravacao = { texto: string; liberar: boolean };
 
 type Opcoes = {
   /** Texto transcrito (já limpo e não vazio). */
@@ -25,11 +30,15 @@ type Opcoes = {
 /**
  * Grava com o MediaRecorder: um toque começa, outro termina; para sozinho em
  * 60 s. O áudio só existe na memória até a resposta da transcrição.
+ *
+ * Na primeira vez no aparelho, `explicando` abre a nossa folha antes do pedido
+ * do sistema; só o "Continuar" chama o getUserMedia.
  */
 export function useGravador({ onTexto }: Opcoes) {
   const [fase, setFase] = useState<FaseGravacao>("parado");
   const [segundos, setSegundos] = useState(0);
-  const [erro, setErro] = useState<string | null>(null);
+  const [erro, setErro] = useState<ErroGravacao | null>(null);
+  const [explicando, setExplicando] = useState(false);
 
   const gravador = useRef<MediaRecorder | null>(null);
   const stream = useRef<MediaStream | null>(null);
@@ -38,6 +47,8 @@ export function useGravador({ onTexto }: Opcoes) {
   /** true quando a gravação deve ser jogada fora (saiu da tela). */
   const descartar = useRef(false);
   const pedido = useRef<AbortController | null>(null);
+  /** Muda a cada gravação e ao sair da tela: permissão que chega atrasada não liga o microfone. */
+  const vez = useRef(0);
   const onTextoRef = useRef(onTexto);
   useEffect(() => {
     onTextoRef.current = onTexto;
@@ -64,7 +75,7 @@ export function useGravador({ onTexto }: Opcoes) {
       const { texto } = await transcreverAudio(audio, controle.signal);
       if (!controle.signal.aborted) onTextoRef.current(texto);
     } catch (e) {
-      if (!controle.signal.aborted) setErro(textoDoErro(e));
+      if (!controle.signal.aborted) setErro({ texto: textoDoErro(e), liberar: false });
     } finally {
       if (!controle.signal.aborted) setFase("parado");
       pedido.current = null;
@@ -74,19 +85,44 @@ export function useGravador({ onTexto }: Opcoes) {
   async function iniciar() {
     setErro(null);
     if (typeof MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-      setErro(ERRO_SEM_SUPORTE);
+      setErro({ texto: ERRO_SEM_SUPORTE, liberar: false });
       return;
     }
+    const minhaVez = ++vez.current;
+    const explicar = await devoExplicarMicrofone();
+    if (minhaVez !== vez.current) return;
+    if (explicar) setExplicando(true);
+    else await pedirMicrofone();
+  }
 
+  function continuar() {
+    responderExplicacao();
+    void pedirMicrofone();
+  }
+
+  /** Qualquer resposta à folha (inclusive fechar) conta como explicado. */
+  function responderExplicacao() {
+    marcarMicrofoneExplicado();
+    setExplicando(false);
+  }
+
+  async function pedirMicrofone() {
     setFase("pedindo");
+    const minhaVez = ++vez.current;
     let microfone: MediaStream;
     try {
       microfone = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
     } catch (e) {
-      setErro(mensagemErroMicrofone(e));
+      if (minhaVez !== vez.current) return;
+      setErro({ texto: mensagemErroMicrofone(e), liberar: podeSerPermissao(e) });
       setFase("parado");
+      return;
+    }
+    // Saiu da tela com o pedido aberto e só depois tocou em Permitir: solta na hora.
+    if (minhaVez !== vez.current) {
+      microfone.getTracks().forEach((t) => t.stop());
       return;
     }
 
@@ -96,7 +132,7 @@ export function useGravador({ onTexto }: Opcoes) {
       g = new MediaRecorder(microfone, tipo ? { mimeType: tipo } : undefined);
     } catch (e) {
       microfone.getTracks().forEach((t) => t.stop());
-      setErro(mensagemErroMicrofone(e));
+      setErro({ texto: mensagemErroMicrofone(e), liberar: podeSerPermissao(e) });
       setFase("parado");
       return;
     }
@@ -120,12 +156,12 @@ export function useGravador({ onTexto }: Opcoes) {
       gravador.current = null;
       if (descartar.current) return;
       if (interrompida) {
-        setErro(ERRO_INTERROMPIDA);
+        setErro({ texto: ERRO_INTERROMPIDA, liberar: false });
         setFase("parado");
         return;
       }
       if (duracao < MINIMO_MS || pedacos.length === 0) {
-        setErro(ERRO_CURTO);
+        setErro({ texto: ERRO_CURTO, liberar: false });
         setFase("parado");
         return;
       }
@@ -154,15 +190,28 @@ export function useGravador({ onTexto }: Opcoes) {
   useEffect(
     () => () => {
       descartar.current = true;
+      vez.current++;
       pedido.current?.abort();
       const g = gravador.current;
       if (g && g.state !== "inactive") g.stop();
       soltarMicrofone();
+      // O Next guarda o estado da tela ao navegar: sem isto, a volta mostraria "Gravando…" parado.
+      setFase("parado");
+      setExplicando(false);
     },
     [soltarMicrofone],
   );
 
-  return { fase, segundos, erro, limparErro: () => setErro(null), alternar };
+  return {
+    fase,
+    segundos,
+    erro,
+    limparErro: () => setErro(null),
+    alternar,
+    explicando,
+    continuar,
+    agoraNao: responderExplicacao,
+  };
 }
 
 /** O que o botão redondo ao lado do campo faz agora. */
@@ -272,7 +321,15 @@ export function StatusNoCampo({ fase, segundos }: { fase: FaseGravacao; segundos
 }
 
 /** Linha logo acima do campo: o pedido de permissão ou o erro com o que fazer. */
-export function AvisoAcimaDoCampo({ fase, erro }: { fase: FaseGravacao; erro: string | null }) {
+export function AvisoAcimaDoCampo({
+  fase,
+  erro,
+  onLiberar,
+}: {
+  fase: FaseGravacao;
+  erro: ErroGravacao | null;
+  onLiberar: () => void;
+}) {
   if (fase === "pedindo") {
     return (
       <p role="status" className="mb-2 text-texto-suave animate-entrar">
@@ -282,10 +339,21 @@ export function AvisoAcimaDoCampo({ fase, erro }: { fase: FaseGravacao; erro: st
   }
   if (erro && fase === "parado") {
     return (
-      <p role="alert" className="mb-2 flex items-start gap-2 break-words text-erro animate-entrar">
-        <IconeAlerta className="mt-0.5 size-5" />
-        <span className="min-w-0">{erro}</span>
-      </p>
+      <div className="mb-2 animate-entrar">
+        <p role="alert" className="flex items-start gap-2 break-words text-erro">
+          <IconeAlerta className="mt-0.5 size-5" />
+          <span className="min-w-0">{erro.texto}</span>
+        </p>
+        {erro.liberar && (
+          <button
+            type="button"
+            onClick={onLiberar}
+            className="ml-7 flex min-h-12 items-center rounded-controle font-bold text-primaria underline underline-offset-4"
+          >
+            Como liberar o microfone
+          </button>
+        )}
+      </div>
     );
   }
   return null;
