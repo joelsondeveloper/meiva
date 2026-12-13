@@ -8,13 +8,13 @@
 -- Se alguma regra falhar, o script para com "FALHOU: ..." e também desfaz tudo.
 -- No fim, se tudo passar, aparece "RLS OK" nas mensagens (aba Messages/Notices).
 --
--- Pré-requisito: migração 0003 aplicada (a 0004 também, de preferência).
+-- Pré-requisito: migrações 0001 a 0012 aplicadas.
 -- Os e-mails usam o domínio reservado example.test (não é de ninguém).
 
 begin;
 
--- Usuários de teste: A e B. Precisam estar na lista de convidados, senão o
--- gatilho de cadastro barra (o que também é testado mais abaixo).
+-- Usuários de teste: A e B, na lista de convidados (sem convite o RLS fecha
+-- tudo, o que também é testado mais abaixo).
 insert into public.convidados (email) values
   ('rls-a@example.test'),
   ('rls-b@example.test');
@@ -34,20 +34,10 @@ values
   ('bbbbbbbb-1111-4000-8000-00000000000b', 'bbbbbbbb-0000-4000-8000-00000000000b',
    'entrada', 'venda', 7000, 'calça de B', 'dinheiro', '2026-12-01');
 
--- 0. Gatilho de convite: e-mail fora da lista não vira usuário.
-do $$
-begin
-  begin
-    insert into auth.users (id, email, aud, role, instance_id)
-    values ('cccccccc-0000-4000-8000-00000000000c', 'intruso@example.test',
-            'authenticated', 'authenticated', '00000000-0000-0000-0000-000000000000');
-    raise exception 'FALHOU: e-mail fora de convidados conseguiu criar usuário';
-  exception when others then
-    if sqlerrm like 'FALHOU%' then raise; end if;
-    raise notice 'ok: cadastro fora da lista barrado (%)', sqlerrm;
-  end;
-end;
-$$;
+-- 0. Quem não foi convidado PODE criar conta (0012)... e não usa nada (bloco C, abaixo).
+insert into auth.users (id, email, aud, role, instance_id, created_at, updated_at)
+values ('cccccccc-0000-4000-8000-00000000000c', 'rls-sem-convite@example.test', 'authenticated', 'authenticated',
+        '00000000-0000-0000-0000-000000000000', now(), now());
 
 -- ---------------------------------------------------------------------------
 -- Agindo como o usuário A (mesmo papel e JWT que o app usa)
@@ -157,6 +147,29 @@ begin
     raise exception 'FALHOU: o lançamento de B foi mexido por A';
   end if;
   raise notice 'ok: B só vê o dele, intacto';
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Agindo como C: tem conta, mas não tem convite. Nem pela API direta do banco.
+-- ---------------------------------------------------------------------------
+select set_config('request.jwt.claims',
+  '{"sub":"cccccccc-0000-4000-8000-00000000000c","role":"authenticated"}', true);
+
+do $$
+declare
+  n integer;
+begin
+  if public.acesso_liberado() then raise exception 'FALHOU: C não tem convite e aparece como liberado'; end if;
+  select count(*) into n from public.lancamentos;
+  if n <> 0 then raise exception 'FALHOU: sem convite, C leu % lançamento(s)', n; end if;
+  begin
+    insert into public.lancamentos (user_id, tipo, natureza, valor_centavos, descricao, forma_pagamento, data)
+    values ('cccccccc-0000-4000-8000-00000000000c', 'entrada', 'venda', 100, 'sem convite', 'pix', '2026-12-01');
+    raise exception 'FALHOU: sem convite, C gravou um lançamento';
+  exception when insufficient_privilege then
+    raise notice 'ok: sem convite a conta não lê nem grava (%)', sqlerrm;
+  end;
 end;
 $$;
 

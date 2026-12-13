@@ -2,7 +2,8 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
-import { IconeEmail } from "@/components/icones";
+import { IconeEmail, IconeGoogle } from "@/components/icones";
+import { PAGINA_CONVERSA } from "@/lib/auth/rotas";
 import { limparConversa } from "@/lib/chat/conversa";
 import { entrarComGoogle } from "./acoes";
 import { ERROS_DA_URL, MENSAGENS, type ErroDaUrl, type ResultadoEntrar } from "./mensagens";
@@ -116,7 +117,7 @@ export function FormEntrar({ comEmail }: { comEmail: boolean }) {
       // Conversa de outra conta nesta aba não pode aparecer para quem entra.
       limparConversa();
       const r = await postar("/auth/codigo/conferir", { email, codigo: valor });
-      if (r.ok) router.replace("/");
+      if (r.ok) router.replace(PAGINA_CONVERSA);
       else tratar(r);
     });
   };
@@ -256,7 +257,7 @@ export function FormEntrar({ comEmail }: { comEmail: boolean }) {
         {mensagemErro}
         {botaoGoogle(true)}
         <p className="text-texto-suave">
-          A MEIva está em teste fechado: só entra quem recebeu convite.
+          A MEIva está em teste: para usar, você precisa de um código de convite.
         </p>
       </div>
     );
@@ -323,15 +324,5 @@ export function FormEntrar({ comEmail }: { comEmail: boolean }) {
 
       {botaoGoogle(false)}
     </div>
-  );
-}
-
-/** "G" do Google em traço, na cor do texto (sem as cores da marca Google). */
-function IconeGoogle() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" className="size-6 shrink-0" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round">
-      <path d="M20 12.2h-7.5" />
-      <path d="M20 12.2A8 8 0 1 1 17.3 6" />
-    </svg>
   );
 }

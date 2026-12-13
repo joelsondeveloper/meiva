@@ -4,7 +4,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { BotaoSair } from "@/components/auth/botao-sair";
 import { SeusDados } from "@/components/conta/seus-dados";
+import { LinkTexto } from "@/components/entrada/link-texto";
 import { IconeMarco } from "@/components/icones";
+import { PAGINA_PRIVACIDADE, PAGINA_TERMOS } from "@/lib/auth/rotas";
 import { salvarPreferencias, textoDoErro } from "@/lib/chat/api";
 import { marcosFeitos } from "@/lib/habilidades/marcos";
 import type { Visao } from "@/lib/habilidades/servico";
@@ -128,7 +130,7 @@ export function PainelFerramentas({ inicial }: { inicial: Visao }) {
             type="button"
             className={`${BOTAO_CONTORNO} mt-3`}
             disabled={salvando}
-            onClick={() => void preferir({ marcosEscondidos: false }, () => router.push("/"))}
+            onClick={() => void preferir({ marcosEscondidos: false }, () => router.push("/conversa"))}
           >
             <IconeMarco className="size-5" />
             Ver meus marcos
@@ -150,6 +152,11 @@ export function PainelFerramentas({ inicial }: { inicial: Visao }) {
       </section>
 
       <SeusDados />
+
+      <nav aria-label="Textos legais" className="flex flex-wrap gap-x-5">
+        <LinkTexto href={`${PAGINA_TERMOS}?de=mais`}>Termos de uso</LinkTexto>
+        <LinkTexto href={`${PAGINA_PRIVACIDADE}?de=mais`}>Política de Privacidade</LinkTexto>
+      </nav>
     </div>
   );
 }

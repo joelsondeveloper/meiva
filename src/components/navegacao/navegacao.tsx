@@ -5,12 +5,12 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, type ComponentType } from "react";
 import { IconeConversa, IconeFiados, IconeMais, IconeProdutos, IconeResumo } from "@/components/icones";
 import { Marca } from "@/components/marca";
-import { PAGINA_ENTRAR } from "@/lib/auth/rotas";
+import { PAGINA_CONVERSA, TELAS_SEM_ABAS } from "@/lib/auth/rotas";
 import { marcarAbaAberta } from "@/lib/chat/api";
 import type { AbaNavegacao } from "@/lib/habilidades/abas";
 
 const ICONES: Record<string, ComponentType<{ className?: string }>> = {
-  "/": IconeConversa,
+  [PAGINA_CONVERSA]: IconeConversa,
   "/resumo": IconeResumo,
   "/fiados": IconeFiados,
   "/produtos": IconeProdutos,
@@ -23,7 +23,7 @@ const ABA_DE: Record<string, string> = { "/extrato": "/resumo" };
 const ativa = (pathname: string, href: string) => {
   const base = Object.entries(ABA_DE).find(([rota]) => pathname === rota || pathname.startsWith(`${rota}/`))?.[1];
   const p = base ?? pathname;
-  return href === "/" ? p === "/" : p === href || p.startsWith(`${href}/`);
+  return p === href || p.startsWith(`${href}/`);
 };
 
 /** Selo "Novo": aba que apareceu e a pessoa ainda não abriu. */
@@ -54,7 +54,8 @@ export function NavegacaoReservada() {
  * pessoa abrir uma vez.
  *
  * A aba atual muda de cor E de forma (pílula preenchida, texto em negrito) e é
- * anunciada com aria-current. Na tela de entrar não aparece.
+ * anunciada com aria-current. Nas telas de antes de usar o app
+ * (inicial, entrar, convite, aceite, termos) não aparece.
  * `abas` null: ainda carregando (a barra aparece vazia, sem itens que pulem de lugar).
  */
 export function Navegacao({ abas }: { abas: AbaNavegacao[] | null }) {
@@ -75,7 +76,7 @@ export function Navegacao({ abas }: { abas: AbaNavegacao[] | null }) {
     );
   }, [novaAberta, router]);
 
-  if (pathname === PAGINA_ENTRAR) return null;
+  if (TELAS_SEM_ABAS.has(pathname)) return null;
 
   const lista = abas ?? [];
   const cheia = lista.length > 4;
@@ -111,7 +112,7 @@ export function Navegacao({ abas }: { abas: AbaNavegacao[] | null }) {
         aria-label="Páginas"
         className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-8 border-r border-borda bg-superficie px-4 py-6 lg:flex"
       >
-        <Link href="/" className="flex min-h-12 items-center rounded-lg px-4">
+        <Link href={PAGINA_CONVERSA} className="flex min-h-12 items-center rounded-lg px-4">
           <Marca className="h-6" />
           <span className="sr-only">: início</span>
         </Link>

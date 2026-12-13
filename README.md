@@ -47,6 +47,7 @@ Preencha o `.env.local` (ele está no `.gitignore` e **nunca** deve ser commitad
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase → Project Settings → API | servidor, proxy e navegador |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase → Project Settings → API | login e todos os dados da pessoa (com o RLS valendo) |
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Project Settings → API | **só servidor** (ignora o RLS): convidados, cota diária e zerar/apagar a própria conta |
+| `MEIVA_CONTROLADOR_NOME` / `MEIVA_CONTATO_EMAIL` / `NEXT_PUBLIC_MEIVA_WHATSAPP_AJUDA` | você define ([docs/auth/configuracao.md](docs/auth/configuracao.md)) | Termos, Privacidade e links de ajuda. Públicos nas telas |
 | `MEIVA_LIMITE_MENSAGENS_DIA` / `MEIVA_LIMITE_AUDIOS_DIA` | opcional; padrão 200 / 30 | cota diária por pessoa |
 | `MEIVA_LOGIN_EMAIL` | opcional; padrão desligado | `1` liga a entrada por código no e-mail (precisa de SMTP) |
 
@@ -59,15 +60,18 @@ já tem fiado e marca as boas-vindas como feitas para quem já anotou algo;
 confira com `supabase/tests/habilidades.sql` (roda numa transação e desfaz
 tudo no fim). A `0007` (somas no banco: saldo, Resumo, extrato e fiados) é
 **obrigatória antes do deploy** do código que a usa; confira com
-`supabase/tests/somas.sql`. Depois, suba o app:
+`supabase/tests/somas.sql`. A `0012` (convite por código e aceite dos termos)
+também vem **antes do deploy**; confira com `supabase/tests/convite.sql` e
+`supabase/tests/rls.sql`. Depois, suba o app:
 
 ```powershell
 npm run dev   # http://localhost:3000
 ```
 
 Na Vercel, cadastre as mesmas variáveis em Project Settings → Environment
-Variables (Preview e Production). Cada MEI entra com a própria conta (Google;
-no beta, só e-mails da tabela `convidados`) e vê só o próprio caixa.
+Variables (Preview e Production). Cada MEI entra com a própria conta Google, usa
+um código de convite (ou já está na tabela `convidados`), aceita os Termos e vê só
+o próprio caixa.
 
 ## Arquitetura
 
@@ -115,18 +119,23 @@ proxy.ts (sessão) ─▶ rate limit ─▶ agente (LLM via OpenRouter, function
   `uso_diario` para não renovar a cota do dia) e "Apagar minha conta"
   (`POST /api/conta/apagar`) são os únicos caminhos que apagam de verdade. As
   duas rotas agem só sobre a conta da sessão. `GET /api/conta` conta o que
-  será apagado e `GET /api/conta/csv` baixa tudo. Texto para a pessoa:
-  [docs/privacidade.md](docs/privacidade.md).
+  será apagado e `GET /api/conta/csv` baixa tudo. Texto para a pessoa: `/privacidade`
+  (como mudar: [docs/privacidade.md](docs/privacidade.md)).
 - **Supabase** (`src/lib/supabase/`, `supabase/migrations/`): Postgres com
   RLS. Os lançamentos são lidos e gravados com o login da pessoa (cliente
   `@supabase/ssr` com os cookies da sessão), então o banco só devolve as
   linhas dela (`user_id = auth.uid()`). A service role fica só para a lista de
   convidados, a cota diária e para zerar ou apagar a própria conta.
 - **Acesso** (`src/proxy.ts`, `src/lib/auth/`): login por conta (Google; código
-  por e-mail atrás de `MEIVA_LOGIN_EMAIL`), beta só para convidados. Rotas
-  públicas por lista exata; o resto exige sessão (API: 401; página: `/entrar`).
-  Toda rota e página também confere a sessão por conta própria
-  (`contextoDaRequisicao`).
+  por e-mail atrás de `MEIVA_LOGIN_EMAIL`). Três portas, nesta ordem: **sessão**,
+  **convite** (e-mail em `convidados`, pelo código de `/convite` ou pelo link
+  `/c/<CODIGO>` do QR) e **aceite** da versão atual dos Termos. Rotas públicas por
+  lista exata (`rotas.ts`); sem sessão, API 401 e página `/entrar`; sem convite ou
+  aceite, API 403 e página `/convite` ou `/aceite`. Toda rota e página confere as
+  três de novo (`contextoDaRequisicao`), e o banco exige sessão e convite (RLS).
+- **Entrada** (`src/app/page.tsx`, `src/components/entrada/`): página inicial
+  pública, abertura com o cursor da marca só no primeiro acesso do aparelho e
+  aviso para quem abriu dentro do WhatsApp ou do Instagram (`src/lib/navegador.ts`).
 - **Funções extras** (`src/lib/habilidades/`): telas que começam escondidas
   (hoje, Fiados). O catálogo diz quais existem e quais estão prontas; as regras
   de sugestão são funções puras (`regras.ts`, com testes): no máximo uma
@@ -216,14 +225,18 @@ Para testar o agente com um modelo de verdade, use `npm run comparar`.
 
 ```
 src/
-├── proxy.ts                       # sessão: rotas públicas exatas, o resto exige login
+├── proxy.ts                       # rotas públicas exatas; o resto exige sessão, convite e aceite
 ├── app/
 │   ├── api/interpret/route.ts     # POST: agente (com rate limit)
 │   ├── api/lancamentos/route.ts   # GET: lançamentos e resumo do dia
 │   ├── api/lancamentos/[id]/desfazer/route.ts   # POST: Desfazer (soft delete)
 │   ├── api/transcrever/route.ts   # POST: áudio → texto (não guarda o áudio)
 │   ├── layout.tsx                 # fonte, metadados, theme-color e navegação
-│   ├── page.tsx                   # Conversa (chat com o agente)
+│   ├── page.tsx                   # página inicial pública
+│   ├── c/[codigo]/route.ts        # GET: link do QR (guarda o código do convite)
+│   ├── convite/, aceite/          # o que falta antes de usar: código e Termos
+│   ├── termos/, privacidade/      # textos legais públicos
+│   ├── conversa/page.tsx          # Conversa (chat com o agente)
 │   ├── resumo/page.tsx            # Resumo: caixa, entrou e saiu, fiados, últimas anotações
 │   ├── extrato/page.tsx           # Extrato completo: filtros na URL, lista por dia, CSV (função extra)
 │   ├── extrato/imprimir/page.tsx  # versão limpa para imprimir ou salvar PDF
@@ -235,6 +248,7 @@ src/
 │   └── globals.css                # design tokens e base de acessibilidade
 ├── components/
 │   ├── chat/                      # conversa, bolhas, boas-vindas, painel Caixa e microfone
+│   ├── entrada/, legal/           # página inicial, abertura, aviso do navegador embutido, textos legais
 │   ├── navegacao/                 # barra de abas (celular) e barra lateral (computador)
 │   ├── lancamento/linha.tsx       # linha de lançamento com ícone, sinal e selo "a receber"
 │   └── pagina.tsx, marca.tsx, icones.tsx
@@ -251,7 +265,7 @@ src/
     ├── supabase/                  # clientes do servidor e do navegador
     ├── rate-limit.ts
     └── datas.ts, formatacao.ts
-supabase/migrations/               # 0001: tabela lancamentos · 0002: natureza, pessoa e anulado_em · 0003/0004: contas · 0005: funções extras
+supabase/migrations/               # 0001: tabela lancamentos · 0002: natureza, pessoa e anulado_em · 0003/0004: contas · 0005: funções extras · … · 0012: convite por código e aceites
 supabase/tests/                    # testes de RLS em SQL (transação com rollback)
 scripts/comparar-modelos.ts, scripts/comparar-transcricao.ts
 tests/                             # Vitest (fixtures/ tem os cenários do agente)

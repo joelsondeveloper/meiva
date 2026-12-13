@@ -7,7 +7,7 @@ import { limparAparelho } from "@/lib/chat/aparelho";
 import { apagarDados, buscarResumoDosDados, textoDoErro } from "@/lib/chat/api";
 import { fraseDoQueSeraApagado } from "@/lib/conta/textos";
 import type { ResumoDosDados } from "@/lib/conta/tipos";
-import { PAGINA_ENTRAR_CONTA_APAGADA } from "@/lib/auth/rotas";
+import { PAGINA_CONVERSA, PAGINA_ENTRAR_CONTA_APAGADA } from "@/lib/auth/rotas";
 
 type Acao = "zerar" | "apagar";
 
@@ -83,7 +83,7 @@ function Confirmacao({ acao, onFechar }: { acao: Acao | null; onFechar: () => vo
         // Depois de zerar, qualquer jeito de sair leva às boas-vindas. Recarga
         // completa de propósito: nada do que estava em memória pode voltar.
         if (zerou.current) {
-          window.location.replace("/");
+          window.location.replace(PAGINA_CONVERSA);
           return;
         }
         travada.current = false;

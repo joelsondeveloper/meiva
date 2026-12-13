@@ -21,7 +21,7 @@ Versão 1, aprovada em 27/11/2026. Os arquivos estão em [`docs/marca/final/`](f
 | **Ícone** | `final/svg/icone/meiva-icone.svg` (e `-escuro`, `-1cor`, `-maskable`) | ícone do app e redes sociais |
 | **Favicon** | `final/web/favicon.svg` e `favicon.ico` | aba do navegador |
 
-O nome e o símbolo **não andam juntos**. O símbolo é o M do próprio nome; lado a lado, o M apareceria duas vezes. Use um **ou** outro.
+O nome e o símbolo **não andam lado a lado**. O símbolo é o M do próprio nome; na mesma linha, o M apareceria duas vezes. Use um **ou** outro. Única exceção: na página inicial, o **ícone** (com o quadrado petróleo) vem **em cima** do nome, para a pessoa reconhecer depois o ícone na tela do celular.
 
 ### Construção
 
@@ -71,15 +71,15 @@ Abaixo de 18 px de altura, use o símbolo ou o favicon, não o nome.
 - **Interface:** Atkinson Hyperlegible Next (texto) e Lexend (só os valores em reais). Ver [docs/design-system.md](../design-system.md).
 - **Licenças:** Lexend e Atkinson Hyperlegible Next, ambas **SIL Open Font License 1.1**. A OFL permite usar e modificar os contornos num logo; o logo em curvas não é a fonte e não precisa levar a licença.
 
-## Animação do cursor (opcional, fica para a semana 2)
+## Animação do cursor
 
-Decisão de 28/11/2026: **não implementar agora.** A especificação fica registrada aqui para a semana 2.
+Especificada em 28/11/2026. **Desde 12/12/2026 está na abertura da página inicial** (`src/components/entrada/abertura.tsx`): só no primeiro acesso do aparelho, no máximo 1 s, e sai assim que a página está pronta. Com `prefers-reduced-motion`, a abertura não aparece. As telas de abertura do celular (manifesto no Android, `public/abertura-*.png` no iPhone, gerada por `scripts/gerar-aberturas-iphone.ts`) são o mesmo desenho, parado. O cursor âmbar no campo da conversa continua só na especificação.
 
 O movimento na MEIva só aparece em resposta a uma ação e dura pouco ([design-system](../design-system.md#movimento)). O cursor é a única exceção que proponho, porque ele **informa**: diz "estou esperando". A skill `emil-design-eng` não está instalada neste ambiente; a proposta segue as regras de movimento do próprio design-system.
 
 | Onde | O quê | Como |
 | --- | --- | --- |
-| **Tela de carregamento** | o traço do ícone pisca | liga e desliga sem transição (`steps`), 530 ms aceso e 530 ms apagado, como o cursor do sistema. Para quando a tela carrega; se passar de 10 s, fica aceso e aparece o texto "Carregando…". |
+| **Tela de carregamento** (hoje, a abertura) | o traço do ícone pisca | liga e desliga sem transição (`steps`), 530 ms aceso e 530 ms apagado, como o cursor do sistema. Para quando a tela carrega; se passar de 10 s, fica aceso e aparece o texto "Carregando…". |
 | **Campo da conversa vazio** | **nenhum cursor desenhado** | o campo já tem o cursor do sistema, que pisca sozinho e respeita a configuração da pessoa. Basta pintá-lo de âmbar com `caret-color` (âmbar-tinta no claro, âmbar no escuro). Um segundo cursor falso confundiria. |
 | **Nome na lateral** | parado | o I do nome nunca anima. |
 

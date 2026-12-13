@@ -323,3 +323,30 @@ export const IconeProdutos = (p: P) => (
     <path d="M7.5 7.5h.01" />
   </Icone>
 );
+
+/** Os três pontinhos do menu do celular: em pé no Android, deitados no iPhone. Para os passo a passo. */
+export const IconePontosEmPe = (p: P) => (
+  <Icone {...p} strokeWidth={3.5}>
+    <path d="M12 5h.01M12 12h.01M12 19h.01" />
+  </Icone>
+);
+export const IconePontosDeitados = (p: P) => (
+  <Icone {...p} strokeWidth={3.5}>
+    <path d="M5 12h.01M12 12h.01M19 12h.01" />
+  </Icone>
+);
+
+/** Só o "v" de marcado, para caixas de marcar. */
+export const IconeMarcado = (p: P) => (
+  <Icone {...p} strokeWidth={3}>
+    <path d="M5 12.5l4.5 4.5L19 7.5" />
+  </Icone>
+);
+
+/** "G" do Google em traço, na cor do texto (sem as cores da marca Google). */
+export const IconeGoogle = (p: P) => (
+  <Icone {...p} strokeWidth={2.2}>
+    <path d="M20 12.2h-7.5" />
+    <path d="M20 12.2A8 8 0 1 1 17.3 6" />
+  </Icone>
+);

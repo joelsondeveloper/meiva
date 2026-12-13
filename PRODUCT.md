@@ -24,7 +24,11 @@ O WhatsApp é um canal futuro para o mesmo agente, mas ainda não existe; o chat
 
 | Página | Endereço | A pessoa vem para… |
 | --- | --- | --- |
-| Conversa | `/` | registrar venda, gasto, fiado e recebimento; ver, anular e corrigir o que foi anotado hoje |
+| Página inicial | `/` | dizer em uma tela o que a MEIva faz e entrar com o Google; quem já entrou vai direto para a Conversa |
+| Convite | `/convite` | digitar o código do convite (quem veio pelo QR não vê) |
+| Antes de começar | `/aceite` | resumo honesto do que o app guarda e aceite dos Termos |
+| Termos e Privacidade | `/termos`, `/privacidade` | textos completos, públicos |
+| Conversa | `/conversa` | registrar venda, gasto, fiado e recebimento; ver, anular e corrigir o que foi anotado hoje |
 | Resumo | `/resumo` | ver quanto tem no caixa, o que entrou e o que saiu |
 | Extrato completo | `/extrato` | ver tudo o que entrou e saiu, dia por dia, com busca e filtros, e levar para fora (planilha ou PDF) (função extra: entra pelo Resumo) |
 | Fiados | `/fiados` | ver quem deve, quanto, e registrar um pagamento (função extra: aparece quando ligada) |

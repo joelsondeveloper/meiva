@@ -1,3 +1,4 @@
+import { PAGINA_CONVERSA } from "@/lib/auth/rotas";
 import { ORDEM_DAS_ABAS, type IdHabilidade } from "./catalogo";
 import type { Visao } from "./servico";
 
@@ -12,7 +13,7 @@ export type AbaNavegacao = {
 };
 
 const NUCLEO: AbaNavegacao[] = [
-  { href: "/", rotulo: "Conversa", habilidade: null, novo: false },
+  { href: PAGINA_CONVERSA, rotulo: "Conversa", habilidade: null, novo: false },
   { href: "/resumo", rotulo: "Resumo", habilidade: null, novo: false },
 ];
 export const ABA_MAIS: AbaNavegacao = { href: "/ferramentas", rotulo: "Mais", habilidade: null, novo: false };

@@ -45,7 +45,7 @@ async function ConteudoFiados({ searchParams }: Pick<PageProps<"/fiados">, "sear
       <Vazio
         titulo="Ninguém está devendo. Que bom!"
         texto="Quando alguém levar algo fiado, a pessoa aparece aqui com o valor que falta receber."
-        acao={<BotaoSecundario href="/">Ir para a Conversa</BotaoSecundario>}
+        acao={<BotaoSecundario href="/conversa">Ir para a Conversa</BotaoSecundario>}
       />
     );
   }

@@ -19,6 +19,7 @@ import type { RepositorioLancamentos } from "@/lib/lancamentos/tipos";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { supabaseConfigurado } from "@/lib/supabase/env";
 import { criarClienteSupabase, idDoUsuario } from "@/lib/supabase/server";
+import { conferirAcesso, ErroDeAcesso } from "./acesso";
 
 /**
  * Quem está fazendo a requisição e o que essa pessoa pode acessar.
@@ -28,9 +29,11 @@ import { criarClienteSupabase, idDoUsuario } from "@/lib/supabase/server";
  * cotas diárias já vêm contadas por ela. Rotas e páginas nunca montam
  * repositório por conta própria.
  *
- * null = sem sessão válida: a rota responde 401 e a página manda para /entrar.
- * O proxy já barra antes; isto é a segunda tranca, para nenhuma rota ficar
- * aberta se o proxy um dia mudar.
+ * null = não pode usar o app: sem sessão, sem convite ou sem aceitar os termos.
+ * A rota responde 401 e a página manda para /entrar (de lá o proxy leva cada
+ * pessoa para o que falta). O proxy já barra antes, com a resposta certa para
+ * cada caso; isto é a segunda tranca, para nenhuma rota ficar aberta se o proxy
+ * um dia mudar. Se o banco não responder, lança ErroDeAcesso: ninguém passa.
  */
 export type Contexto = {
   userId: string;
@@ -76,6 +79,10 @@ export async function contextoDaRequisicao(): Promise<Contexto | null> {
   const supabase = await criarClienteSupabase();
   const userId = await idDoUsuario(supabase);
   if (!userId) return null;
+
+  const acesso = await conferirAcesso(supabase, userId);
+  if (acesso === "indisponivel") throw new ErroDeAcesso();
+  if (acesso !== "liberado") return null;
 
   const estoque = criarRepositorioEstoqueSupabase(supabase, userId);
   const admin = getSupabaseAdminClient();
