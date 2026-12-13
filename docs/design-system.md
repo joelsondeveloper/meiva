@@ -163,6 +163,19 @@ A entrada é curta: página inicial → Google → (convite) → aceite → conv
 - **Termos e Privacidade:** uma coluna de leitura (até 672px), versão e data no topo, "Voltar" em cima e embaixo, que leva para a tela de onde a pessoa veio.
 - Screenshots em `docs/screenshots/entrada/` (320, 390 e 1280px, claro e escuro).
 
+## Microfone e instalar: pedir na hora certa
+
+Nenhuma permissão é pedida ao abrir o app. Cada pedido vem depois de um toque, com a explicação antes.
+
+- **Folha "Usar o microfone":** no primeiro toque no microfone do aparelho, antes do pedido do sistema, com [Continuar] (âmbar) e [Agora não]. Uma vez só por aparelho, qualquer que seja a resposta. Não aparece se a permissão já foi dada ou negada, porque aí o sistema não pergunta.
+- **Microfone negado ou não encontrado:** uma frase acima do campo, "Você também pode escrever", e o link "Como liberar o microfone", que abre o passo a passo do aparelho da pessoa (Android, iPhone ou computador).
+- **Cartão "Quer a MEIva na tela inicial?":** no fim da conversa, só no celular e só depois da primeira venda anotada. Espera se houver outra pergunta na tela. Depois da resposta, uma frase fica no lugar dos botões. Volta no máximo uma vez, 3 dias depois. Ver o passo a passo conta como resposta.
+- **Mais > "Colocar na tela inicial":** sempre lá, menos quando a MEIva foi aberta pelo ícone. No Android, "Instalar" quando o navegador oferece o pedido; senão, e no iPhone, "Ver como".
+- **Passo a passo:** um toque por linha, com o desenho do botão que a pessoa vai procurar. Os nomes dos menus mudam com as versões: confira de tempos em tempos.
+- **Notificações:** ainda não são pedidas. Plano em [notificacoes.md](notificacoes.md).
+- Folhas novas usam `<Folha>` (`src/components/folha.tsx`).
+- Screenshots em `docs/screenshots/permissoes-instalar/`.
+
 ## Entrar e sair
 
 - **Para que serve agora:** quem saiu, quem teve erro no Google e quem abriu uma página sem estar logado. Quem chega pela primeira vez entra pela página inicial. Também mostra o aviso do navegador embutido, a ajuda e os textos legais.

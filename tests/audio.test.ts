@@ -31,9 +31,9 @@ describe("escolherTipoGravacao", () => {
 
 describe("mensagemErroMicrofone", () => {
   test.each([
-    ["NotAllowedError", /bloqueado.*Libere/],
-    ["SecurityError", /bloqueado/],
-    ["NotFoundError", /Não achei um microfone/],
+    ["NotAllowedError", /não foi liberado.*pode escrever/],
+    ["SecurityError", /não foi liberado/],
+    ["NotFoundError", /Não achei um microfone.*pode escrever/],
     ["OverconstrainedError", /Não achei um microfone/],
     ["NotReadableError", /outro app/],
     ["QualquerOutro", /Tente de novo ou escreva/],

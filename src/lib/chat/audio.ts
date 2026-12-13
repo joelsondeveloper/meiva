@@ -31,18 +31,24 @@ export const ERRO_SEM_SUPORTE = "Este navegador não grava áudio. Atualize o na
 export const ERRO_CURTO = "A gravação ficou curta. Toque no microfone, fale e toque de novo para terminar.";
 export const ERRO_INTERROMPIDA = "A gravação parou no meio. Toque no microfone para gravar de novo.";
 
+const SEM_PERMISSAO = ["NotAllowedError", "PermissionDeniedError", "SecurityError"];
+const SEM_MICROFONE = ["NotFoundError", "DevicesNotFoundError", "OverconstrainedError"];
+
+const nomeDoErro = (erro: unknown) =>
+  typeof erro === "object" && erro !== null && "name" in erro ? String(erro.name) : "";
+
+/**
+ * Vale mostrar o passo a passo para liberar? Sim quando a pessoa negou e quando
+ * "não há microfone": com ele desligado no sistema, alguns aparelhos dizem isso.
+ */
+export const podeSerPermissao = (erro: unknown) => [...SEM_PERMISSAO, ...SEM_MICROFONE].includes(nomeDoErro(erro));
+
 /** Erro do getUserMedia/MediaRecorder → o que aconteceu e o que fazer. */
 export function mensagemErroMicrofone(erro: unknown): string {
-  const nome = typeof erro === "object" && erro !== null && "name" in erro ? String(erro.name) : "";
+  const nome = nomeDoErro(erro);
+  if (SEM_PERMISSAO.includes(nome)) return "O microfone não foi liberado. Você também pode escrever.";
+  if (SEM_MICROFONE.includes(nome)) return "Não achei um microfone neste aparelho. Você também pode escrever.";
   switch (nome) {
-    case "NotAllowedError":
-    case "PermissionDeniedError":
-    case "SecurityError":
-      return "O microfone está bloqueado. Libere nas configurações do navegador ou escreva a mensagem.";
-    case "NotFoundError":
-    case "DevicesNotFoundError":
-    case "OverconstrainedError":
-      return "Não achei um microfone neste aparelho. Escreva a mensagem no campo.";
     case "NotReadableError":
     case "TrackStartError":
     case "AbortError":

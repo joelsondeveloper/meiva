@@ -43,8 +43,26 @@ export function navegadorEmbutido(userAgent: string | null | undefined): Navegad
   return { app, sistema: sistemaDoAparelho(userAgent) };
 }
 
-export function sistemaDoAparelho(userAgent: string | null | undefined): NavegadorEmbutido["sistema"] {
+export type Sistema = NavegadorEmbutido["sistema"];
+
+/** "iphone" vale também para iPad. `toques` é o navigator.maxTouchPoints, quando há. */
+export function sistemaDoAparelho(userAgent: string | null | undefined, toques = 0): Sistema {
   if (/android/i.test(userAgent ?? "")) return "android";
   if (/iPhone|iPad|iPod/i.test(userAgent ?? "")) return "iphone";
+  // O iPad se apresenta como Mac; Mac de verdade não tem tela de toque.
+  if (/Macintosh/i.test(userAgent ?? "") && toques > 1) return "iphone";
   return "outro";
+}
+
+/** O sistema de quem está usando agora (só no navegador). */
+export const sistemaDaqui = (): Sistema => sistemaDoAparelho(navigator.userAgent, navigator.maxTouchPoints);
+
+/** A MEIva foi aberta pelo ícone da tela inicial? (navigator.standalone é a reserva para iPhone antigo.) */
+export function appInstalado(): boolean {
+  try {
+    if (window.matchMedia("(display-mode: standalone)").matches) return true;
+  } catch {
+    // Sem matchMedia: fica a reserva.
+  }
+  return (navigator as Navigator & { standalone?: boolean }).standalone === true;
 }

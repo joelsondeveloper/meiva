@@ -3,6 +3,7 @@ import { Atkinson_Hyperlegible_Next, Lexend } from "next/font/google";
 import { Suspense } from "react";
 import { Navegacao, NavegacaoReservada } from "@/components/navegacao/navegacao";
 import { NavegacaoServidor } from "@/components/navegacao/navegacao-servidor";
+import { SCRIPT_INSTALAR } from "@/lib/instalar";
 import { ABERTURAS_IPHONE } from "@/lib/marca/aberturas-iphone";
 import "./globals.css";
 
@@ -113,6 +114,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="pt-BR" className={`${atkinson.variable} ${lexend.variable} h-full antialiased`}>
       <body className="min-h-full bg-fundo text-texto">
+        {/* Guarda o pedido de instalação do Chrome, que pode chegar antes do React (lib/instalar.ts). */}
+        <script dangerouslySetInnerHTML={{ __html: SCRIPT_INSTALAR }} />
         <a
           href="#conteudo"
           className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-superficie focus:px-4 focus:py-3"
