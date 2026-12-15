@@ -48,6 +48,11 @@ export const FERRAMENTAS_DE_ESCRITA: ReadonlySet<string> = new Set([
   "ligar_habilidade",
   "desligar_habilidade",
   "responder_sugestao",
+  "informar_atividade",
+  "cadastrar_conta",
+  "pagar_conta",
+  "atualizar_conta",
+  "encerrar_conta",
   "parar_sugestoes",
   "voltar_sugestoes",
 ]);
@@ -59,6 +64,9 @@ export const FERRAMENTAS_DE_LEITURA: ReadonlySet<string> = new Set([
   "consultar_resumo",
   "buscar_devedores",
   "consultar_estoque",
+  "consultar_mei",
+  "consultar_contas",
+  "informar_cnpj",
 ]);
 
 const obj = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {});
@@ -69,7 +77,8 @@ export function escreveuComSucesso(nome: string, resultado: unknown): boolean {
   if (!FERRAMENTAS_DE_ESCRITA.has(nome) || temErro(resultado)) return false;
   const r = obj(resultado);
   // Só devolveu uma pergunta para a pessoa responder: nada mudou.
-  if (typeof r.pergunte === "string") return false;
+  if (typeof r.pergunte === "string" || typeof r.pergunta === "string") return false;
+  if (nome === "pagar_conta") return r.ok === true && r.ja_pago !== true;
   if (nome === "desligar_habilidade") return r.desligada === true;
   if (nome === "arquivar_produto") return r.arquivado === true;
   if (nome === "registrar_lancamentos") return Array.isArray(r.criados) && r.criados.length > 0;
@@ -143,6 +152,18 @@ export function notasDaGravacao(nome: string, args: unknown, resultado: unknown)
       return [`Gravado: função ${texto(a.habilidade)} desligada`];
     case "responder_sugestao":
       return [`Gravado: resposta à sugestão (${a.aceitou ? "aceitou" : "recusou"} ${texto(a.habilidade)})`];
+    case "informar_atividade":
+      return [`Gravado: tipo de atividade ${texto(a.tipo)}`];
+    case "cadastrar_conta": {
+      const c = obj(r.conta);
+      return [`Gravado: conta ${texto(c.nome)} todo dia ${String(c.dia ?? "?")}${Number.isInteger(c.valor_centavos) ? ` de ${reais(c.valor_centavos)}` : ""}`];
+    }
+    case "pagar_conta":
+      return [`Gravado: ${texto(r.conta)} paga (${texto(r.competencia)}), saída de ${reais(r.valor_centavos)} (id ${idCurto(texto(r.lancamento_id))})`];
+    case "atualizar_conta":
+      return [`Gravado: conta ${texto(a.conta)} mudada daqui para a frente`];
+    case "encerrar_conta":
+      return [`Gravado: conta ${texto(a.conta)} encerrada`];
     case "parar_sugestoes":
       return ["Gravado: sugestões desligadas"];
     case "voltar_sugestoes":

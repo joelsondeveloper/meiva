@@ -19,6 +19,13 @@ import type { RepositorioLancamentos } from "@/lib/lancamentos/tipos";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { supabaseConfigurado } from "@/lib/supabase/env";
 import { criarClienteSupabase, idDoUsuario } from "@/lib/supabase/server";
+import { criarRepositorioContasSupabase } from "@/lib/contas/repositorio-supabase";
+import { criarServicoContas, type ServicoContas } from "@/lib/contas/servico";
+import type { RepositorioContas } from "@/lib/contas/tipos";
+import { agoraDemo, contasDemo, meiDemo } from "@/lib/dados/demo-mei";
+import type { IdHabilidade } from "@/lib/habilidades/catalogo";
+import { criarRepositorioMeiSupabase, type RepositorioMei } from "@/lib/mei/repositorio";
+import { criarServicoMei, type ServicoMei } from "@/lib/mei/servico";
 import { conferirAcesso, ErroDeAcesso } from "./acesso";
 
 /**
@@ -47,7 +54,31 @@ export type Contexto = {
   conta: Conta;
   /** Mensagens do chat já processadas (reenviar a mesma não grava de novo). */
   mensagens: RepositorioMensagens;
+  /** CNPJ, parâmetros legais do ano e teto do MEI (mesmo cliente, mesmo RLS). */
+  mei: ServicoMei;
+  /** Contas do mês, pagamentos e lembretes (mesmo cliente, mesmo RLS). */
+  contas: ServicoContas;
 };
+
+/**
+ * MEI e contas juntos: o DAS tira o valor dos parâmetros do ano e do tipo de
+ * atividade da pessoa, e ligar "MEI em dia" cria a conta do DAS.
+ */
+function montarMeiEContas(repoMei: RepositorioMei, repoContas: RepositorioContas, agora?: () => Date) {
+  const mei = criarServicoMei(repoMei, { agora });
+  const contas = criarServicoContas(
+    repoContas,
+    {
+      parametros: (ano) => mei.parametros(ano),
+      atividade: async () => (await mei.campos()).atividade_tipo,
+    },
+    { agora },
+  );
+  const aoLigar = async (id: IdHabilidade) => {
+    if (id === "mei") await contas.garantirDas();
+  };
+  return { mei, contas, aoLigar };
+}
 
 let cotasDemo: ReturnType<typeof criarCotasMemoria> | undefined;
 const mensagensDemo = new BancoMensagensMemoria();
@@ -64,12 +95,19 @@ export async function contextoDaRequisicao(): Promise<Contexto | null> {
     const repo = repositorioDemo(cenario);
     const habilidades = habilidadesDemo(cenario);
     const cotas = cotasDemo;
+    const { mei, contas, aoLigar } = montarMeiEContas(
+      meiDemo(cenario, repo),
+      await contasDemo(cenario, repo),
+      agoraDemo(cenario),
+    );
     return {
+      mei,
+      contas,
       userId: USUARIO_DEMO,
       repo: comEstoque(repo, estoque),
       estoque,
       cotas: cotas.paraUsuario(USUARIO_DEMO),
-      habilidades: criarServicoHabilidades(habilidades),
+      habilidades: criarServicoHabilidades(habilidades, { aoLigar }),
       conta: criarContaMemoria({ lancamentos: repo, habilidades, apagarCotas: () => cotas.limparDe(USUARIO_DEMO) }),
       mensagens: new RepositorioMensagensMemoria(USUARIO_DEMO, mensagensDemo),
     };
@@ -86,13 +124,19 @@ export async function contextoDaRequisicao(): Promise<Contexto | null> {
 
   const estoque = criarRepositorioEstoqueSupabase(supabase, userId);
   const admin = getSupabaseAdminClient();
+  const { mei, contas, aoLigar } = montarMeiEContas(
+    criarRepositorioMeiSupabase(supabase, userId),
+    criarRepositorioContasSupabase(supabase, userId),
+  );
   return {
+    mei,
+    contas,
     userId,
     repo: comEstoque(criarRepositorioSupabase(supabase, userId), estoque),
     estoque,
     cotas: cotasSupabase(admin, userId),
     conta: criarContaSupabase({ supabase, admin, userId, apagarCookiesDaSessao }),
-    habilidades: criarServicoHabilidades(criarRepositorioHabilidadesSupabase(supabase, userId)),
+    habilidades: criarServicoHabilidades(criarRepositorioHabilidadesSupabase(supabase, userId), { aoLigar }),
     mensagens: criarRepositorioMensagensSupabase(supabase, userId),
   };
 }

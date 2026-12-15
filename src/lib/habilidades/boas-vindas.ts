@@ -13,11 +13,15 @@ import type { Perfil } from "./tipos";
  *   2. "Como você se chama?" ................... campo (texto ou voz)
  *   3. "O que você vende?" ..................... campo + [Roupas] [Comida] [Outra coisa]
  *   4. "Você costuma vender fiado?" ............ [Sim] [Às vezes] [Não]
- *   5. "Vamos testar? Me conta uma venda..." ... daqui em diante é o agente normal;
+ *   5. "Você tem MEI? ... o CNPJ" ............... [Informar CNPJ] [Não tenho MEI] [Depois]
+ *      (opcional; a consulta é do servidor e nada dela vai para a IA)
+ *   6. "Vamos testar? Me conta uma venda..." ... daqui em diante é o agente normal;
  *      a primeira anotação confirmada conclui as boas-vindas.
  */
 
-export const PASSO_FINAL = 5;
+export const PASSO_FINAL = 6;
+/** Passo do CNPJ (opcional). */
+export const PASSO_MEI = 5;
 
 export const ROTEIRO = {
   apresentacao: [
@@ -34,6 +38,10 @@ export const ROTEIRO = {
   teste: "Vamos testar? Me conta uma venda de hoje, do jeito que você falaria.",
   exemploTeste: "vendi 2 blusas a 40 no pix",
   naoEntendiFiado: "Toque em Sim, Às vezes ou Não.",
+  mei: "Você tem MEI? Se quiser, me diga o CNPJ para eu acompanhar o limite de faturamento e o DAS. É opcional.",
+  meiDepois: "Tudo bem. Se quiser, me diga o CNPJ depois, em Mais > Meu MEI ou aqui na conversa.",
+  meiNaoTem: "Tudo bem. Se um dia abrir o MEI, é só me contar.",
+  naoEntendiMei: "Escreva os 14 números do CNPJ, ou toque em Não tenho MEI ou Depois.",
 } as const;
 
 export const ATALHOS_SEGMENTO = ["Roupas", "Comida", "Outra coisa"] as const;
@@ -45,6 +53,13 @@ export const RESPOSTAS_FIADO = [
 ] as const;
 export type RespostaFiado = (typeof RESPOSTAS_FIADO)[number]["valor"];
 
+/** Respostas do passo do CNPJ que seguem sem CNPJ (o CNPJ confirmado segue por /api/mei/cnpj/confirmar). */
+export const RESPOSTAS_MEI = [
+  { valor: "nao_tenho", rotulo: "Não tenho MEI" },
+  { valor: "depois", rotulo: "Depois" },
+] as const;
+export type RespostaMei = (typeof RESPOSTAS_MEI)[number]["valor"];
+
 const Texto = z.string().trim().min(1, "Escreva pelo menos uma letra.").max(200);
 
 export const EntradaBoasVindas = z.discriminatedUnion("acao", [
@@ -52,6 +67,7 @@ export const EntradaBoasVindas = z.discriminatedUnion("acao", [
   z.object({ acao: z.literal("nome"), nome: Texto }),
   z.object({ acao: z.literal("segmento"), segmento: Texto }),
   z.object({ acao: z.literal("fiado"), resposta: z.enum(["sim", "as_vezes", "nao"]) }),
+  z.object({ acao: z.literal("mei"), resposta: z.enum(["nao_tenho", "depois"]) }),
   z.object({ acao: z.literal("pular") }),
 ]);
 export type EntradaBoasVindas = z.infer<typeof EntradaBoasVindas>;
@@ -62,6 +78,7 @@ const PASSO_DA_ACAO: Record<Exclude<EntradaBoasVindas["acao"], "pular">, number>
   nome: 2,
   segmento: 3,
   fiado: 4,
+  mei: 5,
 };
 
 export const boasVindasConcluidas = (perfil: Perfil) => perfil.boas_vindas_concluida_em !== null;
@@ -101,6 +118,17 @@ export function limparSegmento(bruto: string): string {
   s = s.replace(/^(eu\s+)?(vendo|trabalho com|mexo com|faço|faco)\s+/i, "");
   s = limpar(s).slice(0, 80);
   return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/** "não tenho", "depois" escritos no passo do CNPJ (null = não entendi). */
+export function lerRespostaMei(bruto: string): RespostaMei | null {
+  const s = limpar(bruto)
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+  if (/\b(depois|agora nao|mais tarde|outra hora|pular)\b/.test(s)) return "depois";
+  if (/\b(nao tenho|nao sou|nunca tive|sem mei|nao)\b/.test(s)) return "nao_tenho";
+  return null;
 }
 
 /** Resposta escrita ou falada ao "Você costuma vender fiado?" (null = não deu para entender). */
@@ -157,6 +185,9 @@ export function avancarBoasVindas(
     }
     case "fiado":
       return { campos: { boas_vindas_passo: 5 }, ligarFiado: entrada.resposta !== "nao" };
+    case "mei":
+      // Com CNPJ confirmado, quem avança é a rota /api/mei/cnpj/confirmar.
+      return { campos: { boas_vindas_passo: 6 }, ligarFiado: false };
   }
 }
 

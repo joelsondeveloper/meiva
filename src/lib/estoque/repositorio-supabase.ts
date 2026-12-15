@@ -42,6 +42,9 @@ export function criarRepositorioEstoqueSupabase(supabase: SupabaseClient, userId
   }
 
   const pendencias = () => supabase.from("pendencias_estoque");
+  // A mesma tabela guarda os lembretes de contas (tipo 'conta', migração 0013):
+  // esses são do módulo de contas e nunca aparecem como pergunta do estoque.
+  const SO_CONTA = "conta";
   const agora = () => new Date().toISOString();
   const resolver = (desfecho: string) => ({ estado: "resolvida", desfecho, resolvida_em: agora() });
 
@@ -137,7 +140,12 @@ export function criarRepositorioEstoqueSupabase(supabase: SupabaseClient, userId
     },
 
     async pendencia(id) {
-      const { data, error } = await pendencias().select(COLUNAS_PENDENCIA).eq("id", id).eq("user_id", userId).maybeSingle();
+      const { data, error } = await pendencias()
+        .select(COLUNAS_PENDENCIA)
+        .eq("id", id)
+        .eq("user_id", userId)
+        .neq("tipo", SO_CONTA)
+        .maybeSingle();
       if (error) falha("ler a pergunta", error);
       return (data ?? null) as Pendencia | null;
     },
@@ -147,6 +155,7 @@ export function criarRepositorioEstoqueSupabase(supabase: SupabaseClient, userId
         .select(COLUNAS_PENDENCIA)
         .eq("user_id", userId)
         .eq("estado", "aberta")
+        .neq("tipo", SO_CONTA)
         .gt("expira_em", agora())
         .order("criada_em", { ascending: false })
         .limit(50);
@@ -159,6 +168,7 @@ export function criarRepositorioEstoqueSupabase(supabase: SupabaseClient, userId
         .select(COLUNAS_PENDENCIA)
         .eq("user_id", userId)
         .eq("lancamento_id", lancamentoId)
+        .neq("tipo", SO_CONTA)
         .limit(100);
       if (error) falha("ler as perguntas da venda", error);
       return (data ?? []) as Pendencia[];
@@ -170,6 +180,7 @@ export function criarRepositorioEstoqueSupabase(supabase: SupabaseClient, userId
         .update(resolver(desfecho))
         .eq("id", id)
         .eq("user_id", userId)
+        .neq("tipo", SO_CONTA)
         .eq("estado", "aberta")
         .gt("expira_em", agora())
         .select("id");

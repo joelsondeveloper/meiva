@@ -1,3 +1,4 @@
+import { PASSO_FINAL } from "./boas-vindas";
 import type { ItemCartao } from "./cartao";
 import { dependentesDe, habilidade, habilidadesProntas, precisaDe, type Aba, type IdHabilidade } from "./catalogo";
 import {
@@ -72,7 +73,7 @@ export type Visao = {
 const PERFIL_LEGADO: Perfil = {
   ...PERFIL_NOVO,
   boas_vindas_concluida_em: "1970-01-01T00:00:00.000Z",
-  boas_vindas_passo: 5,
+  boas_vindas_passo: PASSO_FINAL,
   sugestoes_ligadas: false,
   marcos: { escondido: true },
 };
@@ -81,7 +82,17 @@ export type ServicoHabilidades = ReturnType<typeof criarServicoHabilidades>;
 
 export function criarServicoHabilidades(
   repo: RepositorioHabilidades,
-  { agora = () => new Date() }: { agora?: () => Date } = {},
+  {
+    agora = () => new Date(),
+    aoLigar,
+  }: {
+    agora?: () => Date;
+    /**
+     * Depois de ligar de verdade (não quando já estava ligada). Ex.: "MEI em
+     * dia" cria a conta do DAS. Falha aqui não desfaz o ligar: vira log.
+     */
+    aoLigar?: (id: IdHabilidade) => Promise<void>;
+  } = {},
 ) {
   const agoraISO = () => agora().toISOString();
 
@@ -136,6 +147,7 @@ export function criarServicoHabilidades(
     }
     if (linha.ligada) return { jaEstava: true, junto };
     await repo.salvar(comLigada(linha, origem, agoraISO()));
+    if (aoLigar) await aoLigar(id).catch((e) => console.error(`[habilidades] depois de ligar ${id}`, e));
     return { jaEstava: false, junto };
   }
 

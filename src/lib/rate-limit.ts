@@ -127,3 +127,9 @@ export function respostaLimiteExcedido(tenteEmSegundos: number, oQue = "requisi�
  * 60 a cada 10 minutos por pessoa (toques de botão, nada caro).
  */
 export const rateLimitHabilidades = criarRateLimit({ limite: 60, janelaMs: 10 * 60 * 1000 });
+
+/**
+ * POST /api/mei/cnpj (consulta pública do CNPJ): 10 a cada 10 minutos por
+ * pessoa. Baixo de propósito: as APIs abertas são de graça e compartilhadas.
+ */
+export const rateLimitCnpj = criarRateLimit({ limite: 10, janelaMs: 10 * 60 * 1000 });

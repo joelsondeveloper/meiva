@@ -19,6 +19,12 @@ export const CENARIOS_DEMO = {
   "so-pix": "hoje: só vendas no Pix",
   "sem-entradas": "hoje: só um gasto, nenhuma entrada",
   estoque: "loja de roupa com Produtos e Estoque ligados (uma peça para conferir e uma acabando)",
+  mei: "MEI em dia e Contas do mês ligados: teto em 47%, aluguel vence hoje, internet atrasada",
+  "mei-das": "como \"mei\", mas hoje é o dia do vencimento do DAS (aparece o cartão do DAS)",
+  "mei-atencao": "como \"mei\", com o teto em 86% (atenção)",
+  "mei-passou": "como \"mei\", com o teto em 107% (passou do limite)",
+  "mei-muito": "como \"mei\", com o teto em 131% (passou mais de 20%)",
+  "mei-sem-ano": "como \"mei\", mas sem os valores do ano cadastrados (nenhum número na tela)",
   novo: "conta nova: nada anotado, boas-vindas do primeiro acesso e nenhuma função extra ligada",
 } as const;
 

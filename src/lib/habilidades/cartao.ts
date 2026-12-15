@@ -1,3 +1,4 @@
+import { PGMEI, PORTAL_EMPREENDEDOR } from "@/lib/mei/parametros";
 import type { IdHabilidade } from "./catalogo";
 
 /**
@@ -6,7 +7,9 @@ import type { IdHabilidade } from "./catalogo";
  *   * habilidades: todas as funções prontas, com Ligar/Desligar (pedido de
  *     "o que mais você faz?"; não conta como sugestão).
  *   * link: botão para uma tela do app com tudo já filtrado (ex.: o Extrato
- *     com "só o que saiu no Pix") ou para "Seus dados". Só endereços internos.
+ *     com "só o que saiu no Pix") ou para "Seus dados". Endereços internos e,
+ *     fora deles, só os dois oficiais do MEI (Portal do Empreendedor e PGMEI),
+ *     que abrem em outra aba.
  */
 export type ItemCartao = {
   id: IdHabilidade;
@@ -34,7 +37,12 @@ export const LINK_SEUS_DADOS = "/ferramentas#seus-dados";
 
 /** Links que um cartão pode ter (o cartão nunca leva para fora do app). */
 export function ehLinkDoCartao(href: unknown): href is string {
-  return href === LINK_SEUS_DADOS || ehLinkDoExtrato(href);
+  return href === LINK_SEUS_DADOS || ehLinkDoExtrato(href) || ehLinkOficial(href);
+}
+
+/** Os únicos endereços de fora que um cartão pode ter (governo, abrem em outra aba). */
+export function ehLinkOficial(href: unknown): href is string {
+  return href === PORTAL_EMPREENDEDOR || href === PGMEI;
 }
 
 /** Só links internos do extrato. */

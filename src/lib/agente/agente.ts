@@ -12,6 +12,11 @@ import type { Perfil } from "@/lib/habilidades/tipos";
 import type { RespostaEstoque } from "@/lib/estoque/textos";
 import type { Pendencia, RepositorioEstoque } from "@/lib/estoque/tipos";
 import { abertas, desfechoDe, encerrarDaConversa } from "@/lib/estoque/pendencias";
+import type { ServicoContas } from "@/lib/contas/servico";
+import type { Lembrete } from "@/lib/contas/tipos";
+import type { EmpresaConsultada } from "@/lib/mei/consulta";
+import { PORTAL_EMPREENDEDOR, TEXTO_SEM_PARAMETROS } from "@/lib/mei/parametros";
+import type { ServicoMei } from "@/lib/mei/servico";
 import {
   afirmaSemGravar,
   escreveuComSucesso,
@@ -74,6 +79,10 @@ export type EntradaAgente = {
   estoque?: RepositorioEstoque;
   /** Relógio em ms (testes injetam um falso para o orçamento de tempo). Padrão: Date.now. */
   agora?: () => number;
+  /** CNPJ, parâmetros do ano e teto do MEI da conta logada. */
+  mei?: ServicoMei;
+  /** Contas do mês, DAS e lembretes da conta logada. */
+  contas?: ServicoContas;
 };
 
 export type SaidaAgente = {
@@ -95,7 +104,29 @@ export type SaidaAgente = {
   pendencias?: { id: string; desfecho: string }[];
   /** O que foi MESMO gravado nesta mensagem ("Gravado: venda 3 blusas R$ 50,00 ..."), só de ferramenta com sucesso. */
   gravado?: string[];
+  /** Lembretes de contas que esta mensagem encerrou (a tela tira os botões). */
+  lembretes?: { id: string; desfecho: string }[];
+  /** CNPJ consultado para a pessoa conferir na tela ("É você?"). Nunca vai para a IA. */
+  cnpj?: EmpresaConsultada;
 };
+
+/** Valor em reais ou porcentagem no texto (para a trava "sem parâmetros do ano"). */
+const TEM_NUMERO_LEGAL = /R\$\s*\d|\d+(?:,\d+)?\s*%/;
+/** Fala de DAS, teto ou limite do MEI. */
+const FALA_DE_MEI = /\b(?:DAS|teto|limite do MEI|limite de faturamento)\b/i;
+const FERRAMENTAS_DE_MEI = new Set(["consultar_mei", "consultar_contas", "pagar_conta"]);
+
+export const RESPOSTA_SEM_PARAMETROS = `${TEXTO_SEM_PARAMETROS} ${PORTAL_EMPREENDEDOR}`;
+export const INSTRUCAO_MEI_SEM_FERRAMENTA =
+  "Você falou de valor do MEI (DAS ou limite) sem consultar. Chame consultar_mei e use só os números que ela devolver. Se vier sem_parametros, não diga número.";
+
+/** Os lembretes de contas que estavam na tela, para a IA entender "já paguei". */
+export function mensagemDeLembretes(lista: readonly Lembrete[]): string {
+  return [
+    "Lembretes de contas abertos na tela (se a pessoa disser que pagou, chame pagar_conta com o nome da conta; se disser que ainda não, só responda):",
+    ...lista.map((l) => `- ${l.dados.texto} (conta: ${l.dados.nome}; competência ${l.dados.competencia})`),
+  ].join("\n");
+}
 
 /**
  * O agente falhou no meio (ex.: OpenRouter caiu na 2ª chamada). Carrega o que
@@ -190,7 +221,7 @@ async function loop(
   const habilidades: ContextoHabilidades | undefined = entrada.habilidades
     ? { servico: entrada.habilidades, resposta: { sugeriu: false } }
     : undefined;
-  const ctx = { repo: entrada.repositorio, hoje, habilidades, estoque: entrada.estoque };
+  const ctx = { repo: entrada.repositorio, hoje, habilidades, estoque: entrada.estoque, mei: entrada.mei, contas: entrada.contas };
   const estadoHabilidades = entrada.habilidades ? await entrada.habilidades.contextoParaAgente() : undefined;
   let cartao: Cartao | null = null;
   let habilidadesMudaram = false;
@@ -202,6 +233,15 @@ async function loop(
   const pendencias = new Map<string, string>();
   const estoque: RespostaEstoque = { ecos: [], perguntas: [] };
   const contadas: NonNullable<SaidaAgente["contadas"]> = [];
+
+  // Lembretes de contas abertos: a resposta em texto ("já paguei") vale; o resto fecha no fim.
+  const lembretesAntes: Lembrete[] = entrada.contas ? await entrada.contas.lembretesAbertos().catch(() => []) : [];
+  const contasPagas = new Set<string>();
+  const lembretes: { id: string; desfecho: string }[] = [];
+  let cnpj: EmpresaConsultada | undefined;
+  let semParametros = false;
+  let consultouMei = false;
+  let retentouMei = false;
 
   // A verdade do banco, a cada mensagem: o que a IA diz tem que bater com isto.
   const recentes = await lerUltimosGravados(entrada.repositorio, deEstoque);
@@ -220,6 +260,7 @@ async function loop(
         "",
         mensagemDeUltimos(recentes),
         ...(antes.length ? ["", mensagemDePendencias(antes)] : []),
+        ...(lembretesAntes.length ? ["", mensagemDeLembretes(lembretesAntes)] : []),
         ...(entrada.notas?.length ? ["", mensagemDeNotas(entrada.notas)] : []),
       ].join("\n"),
     },
@@ -235,6 +276,9 @@ async function loop(
         if (atual?.estado === "resolvida") estoque.perguntas[i] = { ...p, resposta: desfechoDe(atual) };
       }
     }
+    if (entrada.contas && lembretesAntes.length) {
+      lembretes.push(...(await entrada.contas.encerrarDaConversa(lembretesAntes, contasPagas).catch(() => [])));
+    }
     return saida(resposta);
   }
 
@@ -249,6 +293,8 @@ async function loop(
     estoque,
     contadas,
     gravado: [...gravado],
+    ...(lembretes.length ? { lembretes } : {}),
+    ...(cnpj ? { cnpj } : {}),
   });
 
   let limite = MAX_ITERACOES;
@@ -292,6 +338,20 @@ async function loop(
         }
         return encerrar(FRASE_SEGURA);
       }
+      // Princípio: valor legal do MEI só dos parâmetros do ano. Sem eles, nenhum número.
+      if (final && semParametros && TEM_NUMERO_LEGAL.test(final)) {
+        console.warn("[agente] número do MEI sem parâmetros do ano", { texto: final.slice(0, 200) });
+        return encerrar(RESPOSTA_SEM_PARAMETROS);
+      }
+      if (final && entrada.mei && !consultouMei && FALA_DE_MEI.test(final) && TEM_NUMERO_LEGAL.test(final)) {
+        if (!retentouMei && !ultima) {
+          retentouMei = true;
+          mensagens.push({ role: "assistant", content: final }, { role: "user", content: INSTRUCAO_MEI_SEM_FERRAMENTA });
+          limite = Math.max(limite, iteracao + 2);
+          continue;
+        }
+        return encerrar(RESPOSTA_SEM_PARAMETROS);
+      }
       return encerrar(final || RESPOSTA_SEM_TEXTO);
     }
 
@@ -332,6 +392,10 @@ async function loop(
       if (efeitos.habilidadesMudaram) habilidadesMudaram = true;
       if (efeitos.respondida) respondidas.push(efeitos.respondida);
       for (const f of efeitos.pendencias ?? []) pendencias.set(f.id, f.desfecho);
+      for (const k of efeitos.contasPagas ?? []) contasPagas.add(k);
+      if (efeitos.cnpj) cnpj = efeitos.cnpj;
+      if (efeitos.semParametros) semParametros = true;
+      if (FERRAMENTAS_DE_MEI.has(name)) consultouMei = true;
 
       mensagens.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(resultado) });
     }
