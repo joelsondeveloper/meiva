@@ -62,7 +62,11 @@ tudo no fim). A `0007` (somas no banco: saldo, Resumo, extrato e fiados) é
 **obrigatória antes do deploy** do código que a usa; confira com
 `supabase/tests/somas.sql`. A `0012` (convite por código e aceite dos termos)
 também vem **antes do deploy**; confira com `supabase/tests/convite.sql` e
-`supabase/tests/rls.sql`. Depois, suba o app:
+`supabase/tests/rls.sql`. A `0013` (MEI em dia e Contas do mês: parâmetros
+legais por ano, CNPJ opcional, contas e pagamentos) também vem **antes do
+deploy**; confira com `supabase/tests/mei-contas.sql`. Os valores legais de cada
+ano ficam na tabela `parametros_mei`: cadastre o ano novo em janeiro
+([docs/mei/parametros.md](docs/mei/parametros.md)). Depois, suba o app:
 
 ```powershell
 npm run dev   # http://localhost:3000
@@ -266,7 +270,7 @@ src/
     ├── supabase/                  # clientes do servidor e do navegador
     ├── rate-limit.ts
     └── datas.ts, formatacao.ts
-supabase/migrations/               # 0001: tabela lancamentos · 0002: natureza, pessoa e anulado_em · 0003/0004: contas · 0005: funções extras · … · 0012: convite por código e aceites
+supabase/migrations/               # 0001: tabela lancamentos · 0002: natureza, pessoa e anulado_em · 0003/0004: contas · 0005: funções extras · … · 0012: convite por código e aceites · 0013: MEI e contas do mês
 supabase/tests/                    # testes de RLS em SQL (transação com rollback)
 scripts/comparar-modelos.ts, scripts/comparar-transcricao.ts
 tests/                             # Vitest (fixtures/ tem os cenários do agente)

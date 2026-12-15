@@ -70,6 +70,21 @@ export default function PaginaTermos() {
         </p>
       </Secao>
 
+      <Secao titulo="Limite do MEI, DAS e contas">
+        <p>
+          O limite de faturamento do MEI e o valor do DAS que o app mostra são <strong>estimativas</strong>, feitas com o que
+          você anotou e com os valores oficiais do ano. Eles não substituem um contador nem a Receita Federal.
+        </p>
+        <p>
+          A MEIva <strong>não emite nem paga</strong> a guia do DAS. O valor exato e o pagamento ficam no portal oficial
+          (PGMEI), que o app abre para você. Se um ano ainda não tiver os valores oficiais cadastrados, o app não mostra número:
+          manda conferir no Portal do Empreendedor.
+        </p>
+        <p>
+          Os lembretes de contas aparecem só dentro do app. A MEIva só anota um pagamento quando você toca ou confirma.
+        </p>
+      </Secao>
+
       <Secao titulo="O que esperamos de você">
         <Lista>
           <li>Anote informações verdadeiras do seu próprio negócio.</li>

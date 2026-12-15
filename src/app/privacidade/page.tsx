@@ -63,6 +63,9 @@ export default function PaginaPrivacidade() {
             <strong>Nome de clientes:</strong> só se você anotar um fiado.
           </li>
           <li>
+            <strong>Contas do mês:</strong> as contas que você pediu para lembrar (nome, valor, dia) e quando foram pagas.
+          </li>
+          <li>
             <strong>Seu jeito de usar:</strong> como quer ser chamado, o que você vende (se contou), as funções que ligou, as
             sugestões que recebeu e os seus primeiros passos no app.
           </li>
@@ -81,6 +84,28 @@ export default function PaginaPrivacidade() {
           <strong>Só no seu aparelho:</strong> a conversa que aparece na tela, até você fechar a aba ou sair; a sua chave Pix,
           usada na mensagem de cobrança; e o que mantém você dentro da conta (cookies). A MEIva não usa cookies de propaganda
           nem de rastreamento.
+        </p>
+      </Secao>
+
+      <Secao titulo="CNPJ (opcional)">
+        <p>
+          Se você quiser, pode informar o CNPJ para a MEIva acompanhar o limite de faturamento do MEI e o DAS. Não é
+          obrigatório: tudo funciona sem ele.
+        </p>
+        <p>
+          Para conferir, a MEIva consulta o CNPJ no cadastro público da Receita Federal, por serviços de dados abertos:{" "}
+          <strong>BrasilAPI</strong> (brasilapi.com.br) e, se ela não responder, <strong>CNPJá</strong> (cnpja.com). Só o
+          número do CNPJ é enviado a eles.
+        </p>
+        <p>
+          <strong>Guardamos só:</strong> o CNPJ, se ele é MEI e desde quando, a data de abertura, o tipo de atividade (vende
+          produtos, serviços ou os dois) e a data em que conferimos. <strong>Não guardamos</strong> endereço, sócios, telefone
+          nem e-mail da empresa: eles são descartados na hora. O nome da empresa só aparece na tela para você confirmar.
+        </p>
+        <p>
+          A inteligência artificial <strong>não recebe</strong> o que vem da consulta: só fica sabendo se é MEI, o tipo de
+          atividade e o ano de abertura. Você vê, troca ou apaga o CNPJ a qualquer hora em Mais &gt; Meu MEI. Ele também é
+          apagado em &quot;Começar do zero&quot; e ao apagar a conta.
         </p>
       </Secao>
 
@@ -122,6 +147,10 @@ export default function PaginaPrivacidade() {
           </li>
           <li>
             <strong>Google:</strong> confirma quem você é na hora de entrar.
+          </li>
+          <li>
+            <strong>BrasilAPI e CNPJá:</strong> só se você informar o CNPJ, recebem o número dele para a consulta no
+            cadastro público.
           </li>
           <li>
             <strong>OpenRouter e os fornecedores de inteligência artificial ligados a ela:</strong> recebem o texto da
