@@ -1,3 +1,4 @@
+import type { EmpresaConsultada } from "@/lib/mei/consulta";
 import type { PaginaDeDias, Totais } from "@/lib/extrato/extrato";
 import type { FiltrosExtrato } from "@/lib/extrato/filtros";
 import type { ContaDaPessoa } from "@/lib/fiados/cobranca";
@@ -137,6 +138,10 @@ export type RespostaInterpret = {
   gravado?: string[];
   /** Marcos de uso depois desta mensagem (null = não deu para ler). */
   marcos?: Marcos | null;
+  /** Lembretes de contas encerrados por esta mensagem (a tela tira os botões). */
+  lembretes?: { id: string; desfecho: string }[];
+  /** CNPJ para a pessoa conferir ("É você?"). Só na resposta ao vivo: nunca guardado nem mandado à IA. */
+  cnpj?: EmpresaConsultada;
 };
 
 export type RespostaDesfazer = {

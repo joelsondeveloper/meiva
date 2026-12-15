@@ -7,6 +7,11 @@ import { BancoEstoqueMemoria, RepositorioEstoqueMemoria } from "@/lib/estoque/re
 import { BancoHabilidadesMemoria, RepositorioHabilidadesMemoria } from "@/lib/habilidades/repositorio-memoria";
 import { criarServicoHabilidades } from "@/lib/habilidades/servico";
 import { BancoMensagensMemoria, RepositorioMensagensMemoria } from "@/lib/mensagens/memoria";
+import { criarRepositorioContasMemoria } from "@/lib/contas/repositorio-memoria";
+import { criarServicoContas } from "@/lib/contas/servico";
+import { criarRepositorioMeiMemoria, type RepositorioMei } from "@/lib/mei/repositorio";
+import { criarServicoMei } from "@/lib/mei/servico";
+import type { ParametrosMei } from "@/lib/mei/parametros";
 
 /**
  * Sessão falsa para os testes das rotas: troca o contextoDaRequisicao (que
@@ -35,6 +40,10 @@ export const sessaoFalsa = {
   relogioMensagens: () => Date.now(),
   /** Relógio das habilidades (testes de 30/60 dias e virada do dia). */
   agora: () => new Date(),
+  /** Parâmetros do MEI "no banco" (cada teste põe os seus; vazio = nenhum ano cadastrado). */
+  parametros: [] as ParametrosMei[],
+  mei: new Map<string, RepositorioMei>(),
+  contas: new Map<string, ReturnType<typeof criarRepositorioContasMemoria>>(),
 };
 
 /** Começa do zero: banco vazio, A logado, cotas zeradas (com estes limites). */
@@ -47,6 +56,31 @@ export function reiniciarSessao(limites: Limites = { mensagens: 200, audios: 30 
   sessaoFalsa.mensagens = new BancoMensagensMemoria();
   sessaoFalsa.relogioMensagens = () => Date.now();
   sessaoFalsa.agora = () => new Date();
+  sessaoFalsa.parametros = [];
+  sessaoFalsa.mei = new Map();
+  sessaoFalsa.contas = new Map();
+}
+
+/** MEI e contas de uma conta (um repositório por pessoa, como o RLS). */
+export function meiDe(userId: string): RepositorioMei {
+  let r = sessaoFalsa.mei.get(userId);
+  if (!r) {
+    const base = criarRepositorioMeiMemoria(repoDe(userId), []);
+    // Os parâmetros são lidos na hora: o teste pode trocá-los depois.
+    r = { ...base, lerCampos: base.lerCampos, salvarCampos: base.salvarCampos, faturamento: base.faturamento,
+      parametros: async (ano) => sessaoFalsa.parametros.find((p) => p.ano === ano) ?? null };
+    sessaoFalsa.mei.set(userId, r);
+  }
+  return r;
+}
+
+export function contasDe(userId: string) {
+  let r = sessaoFalsa.contas.get(userId);
+  if (!r) {
+    r = criarRepositorioContasMemoria(repoDe(userId), { agora: () => sessaoFalsa.agora() });
+    sessaoFalsa.contas.set(userId, r);
+  }
+  return r;
 }
 
 /** Habilidades de uma conta no banco compartilhado. */
@@ -62,6 +96,12 @@ export function contextoFalso(): Contexto | null {
   const { userId } = sessaoFalsa;
   if (!userId) return null;
   const cotas = sessaoFalsa.cotas;
+  const mei = criarServicoMei(meiDe(userId), { agora: () => sessaoFalsa.agora() });
+  const contas = criarServicoContas(
+    contasDe(userId),
+    { parametros: (ano) => mei.parametros(ano), atividade: async () => (await mei.campos()).atividade_tipo },
+    { agora: () => sessaoFalsa.agora() },
+  );
   return {
     userId,
     // O userId continua à vista no embrulho, para os testes conferirem de quem é o repositório.
@@ -76,7 +116,14 @@ export function contextoFalso(): Contexto | null {
         sessaoFalsa.userId = null;
       },
     }),
-    habilidades: criarServicoHabilidades(habilidadesDe(userId), { agora: () => sessaoFalsa.agora() }),
+    habilidades: criarServicoHabilidades(habilidadesDe(userId), {
+      agora: () => sessaoFalsa.agora(),
+      aoLigar: async (id) => {
+        if (id === "mei") await contas.garantirDas();
+      },
+    }),
+    mei,
+    contas,
     mensagens: new RepositorioMensagensMemoria(userId, sessaoFalsa.mensagens, () => sessaoFalsa.relogioMensagens()),
   };
 }

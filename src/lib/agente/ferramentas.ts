@@ -18,7 +18,28 @@ import { linkDoExtrato, MAX_BUSCA, periodoDoIntervalo } from "@/lib/extrato/filt
 import { ErroNomeRepetido, semEstoqueNoBanco, type RepositorioEstoque } from "@/lib/estoque/tipos";
 import type { RespostaEstoque } from "@/lib/estoque/textos";
 import { fecharAbertas } from "@/lib/estoque/pendencias";
+import type { ServicoContas } from "@/lib/contas/servico";
+import type { EmpresaConsultada } from "@/lib/mei/consulta";
+import type { ServicoMei } from "@/lib/mei/servico";
 import { ErroFerramenta } from "./erro-ferramenta";
+import {
+  atualizarConta,
+  AtualizarContaArgs,
+  cadastrarConta,
+  CadastrarContaArgs,
+  consultarContas,
+  ConsultarContasArgs,
+  consultarMei,
+  dicaDeContaRepetida,
+  encerrarConta,
+  EncerrarContaArgs,
+  informarAtividade,
+  InformarAtividadeArgs,
+  informarCnpj,
+  InformarCnpjArgs,
+  pagarConta,
+  PagarContaArgs,
+} from "./ferramentas-mei";
 import {
   arquivarProduto,
   ArquivarArgs,
@@ -66,6 +87,10 @@ export type ContextoFerramentas = {
   habilidades?: ContextoHabilidades;
   /** Produtos e estoque da conta logada. Só usado com a função ligada. */
   estoque?: RepositorioEstoque;
+  /** CNPJ, parâmetros e teto do MEI. */
+  mei?: ServicoMei;
+  /** Contas do mês e o DAS. */
+  contas?: ServicoContas;
 };
 
 /** Estado de UMA resposta do agente (para "no máximo 1 sugestão por resposta"). */
@@ -93,6 +118,12 @@ export type Efeitos = {
   pendencias?: { id: string; desfecho: string }[];
   /** A correção criou outro lançamento no lugar deste id (venda com peças). */
   substituiu?: string;
+  /** CNPJ consultado para a pessoa conferir ("É você?"). Vai só para a tela, nunca para a IA nem para o histórico. */
+  cnpj?: EmpresaConsultada;
+  /** Contas pagas nesta mensagem (`contaId:competencia`): o lembrete aberto fecha como "pago". */
+  contasPagas?: string[];
+  /** Alguma ferramenta respondeu sem os parâmetros do ano: a resposta final não pode ter valor em reais. */
+  semParametros?: boolean;
 };
 
 export type ExecucaoFerramenta = {
@@ -237,8 +268,18 @@ export async function registrarLancamentos(
     }
   }
   criados ??= await repo.inserir(prontos);
+  // Mesma despesa em outro mês: "Quer que eu lembre todo mês?" (só sugere).
+  const dica = await dicaDeContaRepetida(
+    ctx,
+    criados.filter((l) => l.natureza === "despesa"),
+  ).catch(() => null);
   return {
-    resultado: { criados: criados.map(paraIA), ...(avisos.length ? { avisos } : {}), ...retorno?.paraIA },
+    resultado: {
+      criados: criados.map(paraIA),
+      ...(avisos.length ? { avisos } : {}),
+      ...retorno?.paraIA,
+      ...(dica ? { dica_conta_do_mes: dica } : {}),
+    },
     efeitos: { criados, ...(retorno ? { estoque: retorno.estoque } : {}) },
   };
 }
@@ -768,6 +809,51 @@ export const FERRAMENTAS = {
       "Mostra no chat um cartão com TODAS as funções extras e o botão Ligar/Desligar. Use quando a pessoa quer conhecer ou configurar o app (\"o que mais você faz?\"). Não é sugestão: vale mesmo com sugestões desligadas.",
     args: SemArgs,
     executar: mostrarHabilidades,
+  },
+  informar_cnpj: {
+    descricao:
+      "A pessoa disse o CNPJ dela ('meu CNPJ é ...'). Consulta no cadastro público e mostra na tela para ela conferir (É você? Sim/Não). Você recebe só se é MEI, o tipo de atividade e o ano de abertura. Nada é guardado sem o Sim na tela.",
+    args: InformarCnpjArgs,
+    executar: informarCnpj,
+  },
+  informar_atividade: {
+    descricao: "A pessoa disse se vende produtos (comercio), serviços (servicos) ou os dois (comercio_servicos). Define qual valor de DAS vale para ela.",
+    args: InformarAtividadeArgs,
+    executar: informarAtividade,
+  },
+  consultar_mei: {
+    descricao:
+      "Limite (teto) de faturamento do MEI no ano, quanto falta, a faixa (normal, atenção, passou) e o valor do DAS, tudo pelos valores oficiais do ano e pelo que a pessoa anotou. Use para 'quanto falta pro limite?', 'quanto é o DAS?'. Se vier sem_parametros, não diga número nenhum.",
+    args: SemArgs,
+    executar: consultarMei,
+  },
+  cadastrar_conta: {
+    descricao:
+      "Anota uma conta que se repete todo mês (aluguel, internet, luz) para lembrar no dia. valor_centavos null = valor muda todo mês. Primeiro com confirmado false (devolve 'Vou anotar: ... Certo?'); só depois do sim, true. Liga Contas do mês se estiver desligada.",
+    args: CadastrarContaArgs,
+    executar: cadastrarConta,
+  },
+  pagar_conta: {
+    descricao:
+      "A pessoa disse que pagou uma conta cadastrada ('paguei o aluguel', 'paguei o DAS'). Anota a saída e marca a conta como paga no mês, uma vez só (repetir não duplica). Conta de valor variável precisa do valor. Não use registrar_lancamentos para a mesma conta.",
+    args: PagarContaArgs,
+    executar: pagarConta,
+  },
+  consultar_contas: {
+    descricao: "Contas do mês: as que vencem na semana, as atrasadas, as do mês ou todas, com valor, dia e se já foram pagas.",
+    args: ConsultarContasArgs,
+    executar: consultarContas,
+  },
+  atualizar_conta: {
+    descricao:
+      "Muda o valor, o dia ou a forma de uma conta daqui para a frente ('o aluguel agora é 900'). Primeiro com confirmado false; depois do sim, true. Pagamentos já feitos não mudam.",
+    args: AtualizarContaArgs,
+    executar: atualizarConta,
+  },
+  encerrar_conta: {
+    descricao: "A pessoa não paga mais uma conta ('não pago mais a internet'). Para de lembrar; o histórico fica. Primeiro com confirmado false; depois do sim, true.",
+    args: EncerrarContaArgs,
+    executar: encerrarConta,
   },
   onde_apagar_dados: {
     descricao:

@@ -3,6 +3,7 @@ import {
   avancarBoasVindas,
   concluirPelaAnotacao,
   lerRespostaFiado,
+  lerRespostaMei,
   limparNome,
   limparSegmento,
   mostrarBoasVindas,
@@ -73,6 +74,21 @@ describe("passos das boas-vindas", () => {
     expect(avancarBoasVindas(p, { acao: "fiado", resposta: "nao" }, T)).toMatchObject({ ligarFiado: false });
   });
 
+  test("passo do CNPJ (5): Não tenho MEI e Depois seguem para o teste (6), sem ligar nada", () => {
+    const p = perfil({ boas_vindas_passo: 5 });
+    expect(avancarBoasVindas(p, { acao: "mei", resposta: "nao_tenho" }, T)).toEqual({ campos: { boas_vindas_passo: 6 }, ligarFiado: false });
+    expect(avancarBoasVindas(p, { acao: "mei", resposta: "depois" }, T)).toEqual({ campos: { boas_vindas_passo: 6 }, ligarFiado: false });
+    // Antes da hora é recusado; depois, toque duplo não muda nada.
+    expect(avancarBoasVindas(perfil({ boas_vindas_passo: 4 }), { acao: "mei", resposta: "depois" }, T)).toMatchObject({ erro: expect.any(String) });
+    expect(avancarBoasVindas(perfil({ boas_vindas_passo: 6 }), { acao: "mei", resposta: "depois" }, T)).toEqual({ campos: {}, ligarFiado: false });
+  });
+
+  test("resposta ao passo do CNPJ em texto ou voz", () => {
+    expect(lerRespostaMei("não tenho")).toBe("nao_tenho");
+    expect(lerRespostaMei("depois")).toBe("depois");
+    expect(lerRespostaMei("banana")).toBeNull();
+  });
+
   test("toque duplo num passo que já passou não muda nada; passo futuro é recusado", () => {
     expect(avancarBoasVindas(perfil({ boas_vindas_passo: 3 }), { acao: "entendi" }, T)).toEqual({ campos: {}, ligarFiado: false });
     expect(avancarBoasVindas(perfil(), { acao: "fiado", resposta: "sim" }, T)).toMatchObject({ erro: expect.any(String) });
@@ -80,18 +96,18 @@ describe("passos das boas-vindas", () => {
 
   test("pular conclui em qualquer passo; depois de concluídas nunca se repetem", () => {
     expect(avancarBoasVindas(perfil({ boas_vindas_passo: 2 }), { acao: "pular" }, T)).toEqual({
-      campos: { boas_vindas_concluida_em: T, boas_vindas_passo: 5 },
+      campos: { boas_vindas_concluida_em: T, boas_vindas_passo: 6 },
       ligarFiado: false,
     });
-    const feita = perfil({ boas_vindas_concluida_em: T, boas_vindas_passo: 5 });
+    const feita = perfil({ boas_vindas_concluida_em: T, boas_vindas_passo: 6 });
     expect(mostrarBoasVindas(feita)).toBe(false);
     expect(avancarBoasVindas(feita, { acao: "entendi" }, T)).toEqual({ campos: {}, ligarFiado: false });
     expect(avancarBoasVindas(feita, { acao: "pular" }, T)).toEqual({ campos: {}, ligarFiado: false });
   });
 
   test("a primeira anotação confirmada conclui", () => {
-    expect(concluirPelaAnotacao(perfil({ boas_vindas_passo: 5 }), true, T)).toEqual({ boas_vindas_concluida_em: T, boas_vindas_passo: 5 });
-    expect(concluirPelaAnotacao(perfil({ boas_vindas_passo: 5 }), false, T)).toBeNull();
+    expect(concluirPelaAnotacao(perfil({ boas_vindas_passo: 6 }), true, T)).toEqual({ boas_vindas_concluida_em: T, boas_vindas_passo: 6 });
+    expect(concluirPelaAnotacao(perfil({ boas_vindas_passo: 6 }), false, T)).toBeNull();
     expect(concluirPelaAnotacao(perfil({ boas_vindas_concluida_em: T }), true, T)).toBeNull();
   });
 });
@@ -169,7 +185,7 @@ describe("rotas de boas-vindas e habilidades", () => {
     const pulou = await (await boasVindas({ acao: "pular" })).json();
     expect(pulou.perfil.boas_vindas_concluida_em).not.toBeNull();
     const depois = await (await boasVindas({ acao: "entendi" })).json();
-    expect(depois.perfil.boas_vindas_passo).toBe(5);
+    expect(depois.perfil.boas_vindas_passo).toBe(6);
   });
 
   test("ligar e desligar pelo menu; o selo some ao abrir a aba", async () => {

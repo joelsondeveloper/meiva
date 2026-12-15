@@ -87,7 +87,7 @@ export function habilidadesDemo(cenario: CenarioDemo): RepositorioHabilidadesMem
       nome: "Cida",
       segmento: "Doces",
       boas_vindas_concluida_em: antes,
-      boas_vindas_passo: 5,
+      boas_vindas_passo: 6,
       marcos: { primeira_venda: antes },
     });
     void habilidades.salvar({
@@ -101,6 +101,21 @@ export function habilidadesDemo(cenario: CenarioDemo): RepositorioHabilidadesMem
       ultima_sugestao_em: null,
       aba_aberta_em: antes,
     });
+  }
+  if (cenario.startsWith("mei")) {
+    for (const habilidade of ["mei", "contas"] as const) {
+      void habilidades.salvar({
+        habilidade,
+        ligada: true,
+        ligada_em: "2026-11-20T12:00:00.000Z",
+        origem: "menu",
+        recusas: 0,
+        ultima_recusa_em: null,
+        bloqueada_ate: null,
+        ultima_sugestao_em: null,
+        aba_aberta_em: null,
+      });
+    }
   }
   if (cenario === "estoque") {
     void habilidades.salvarPerfil({ segmento: "Roupas", marcos: { escondido: true } });
@@ -181,11 +196,11 @@ export function dadosDemo(
     l(0, "venda", 24, "8 brigadeiros", "pix", null, "13:15"),
     l(0, "venda", 40, "bolo de cenoura", "fiado", "Marta", "14:30"),
   ];
-  if (cenario === "1") return semana;
+  if (cenario === "1" || cenario.startsWith("mei")) return semana;
   if (cenario === "novo") return [];
   if (cenario === "estoque") return semana.filter((x) => x.data !== hoje);
 
-  const hojeDoCenario: Record<Exclude<CenarioDemo, "1" | "novo" | "estoque">, (Lancamento & { created_at: string })[]> = {
+  const hojeDoCenario: Record<Exclude<CenarioDemo, "1" | "novo" | "estoque" | `mei${string}`>, (Lancamento & { created_at: string })[]> = {
     varias: [
       l(0, "venda", 50, "pudim", "pix"),
       l(0, "venda", 120, "bolo de chocolate", "pix"),
@@ -197,5 +212,5 @@ export function dadosDemo(
     "so-pix": [l(0, "venda", 50, "pudim", "pix"), l(0, "venda", 80, "torta de limão", "pix")],
     "sem-entradas": [l(0, "despesa", 18, "leite condensado", "dinheiro")],
   };
-  return [...semana.filter((x) => x.data !== hoje), ...hojeDoCenario[cenario]];
+  return [...semana.filter((x) => x.data !== hoje), ...hojeDoCenario[cenario as keyof typeof hojeDoCenario]];
 }

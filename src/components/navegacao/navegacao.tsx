@@ -17,10 +17,10 @@ const ICONES: Record<string, ComponentType<{ className?: string }>> = {
   "/ferramentas": IconeMais,
 };
 
-/** Telas sem aba própria marcam a aba de onde se chega nelas (o Extrato abre pelo Resumo). */
-const ABA_DE: Record<string, string> = { "/extrato": "/resumo" };
+/** Telas sem aba própria marcam a aba de onde se chega nelas (Extrato, Meu MEI e Contas abrem pelo Resumo). */
+export const ABA_DE: Record<string, string> = { "/extrato": "/resumo", "/mei": "/resumo", "/contas": "/resumo" };
 
-const ativa = (pathname: string, href: string) => {
+export const ativa = (pathname: string, href: string) => {
   const base = Object.entries(ABA_DE).find(([rota]) => pathname === rota || pathname.startsWith(`${rota}/`))?.[1];
   const p = base ?? pathname;
   return p === href || p.startsWith(`${href}/`);

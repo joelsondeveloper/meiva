@@ -1,17 +1,19 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { BotaoSair } from "@/components/auth/botao-sair";
 import { SeusDados } from "@/components/conta/seus-dados";
 import { LinkTexto } from "@/components/entrada/link-texto";
-import { IconeMarco } from "@/components/icones";
+import { IconeAvancar, IconeMarco } from "@/components/icones";
 import { SecaoInstalar } from "@/components/instalar/secao-instalar";
 import { PAGINA_PRIVACIDADE, PAGINA_TERMOS } from "@/lib/auth/rotas";
 import { salvarPreferencias, textoDoErro } from "@/lib/chat/api";
 import { marcosFeitos } from "@/lib/habilidades/marcos";
 import type { Visao } from "@/lib/habilidades/servico";
 import { IDS_MARCOS } from "@/lib/habilidades/tipos";
+import { Atalhos } from "./atalhos";
 import { BOTAO_CONTORNO, BotaoLigarDesligar, EstadoLigada } from "./botao-ligar";
 
 /**
@@ -50,6 +52,7 @@ export function PainelFerramentas({ inicial }: { inicial: Visao }) {
 
   return (
     <div className="flex max-w-3xl flex-col gap-10">
+      <Atalhos visao={visao} />
       <section aria-labelledby="funcoes-titulo">
         <h2 id="funcoes-titulo" className="text-xl font-bold">
           Funções
@@ -71,6 +74,16 @@ export function PainelFerramentas({ inicial }: { inicial: Visao }) {
                 <p className="mt-1 max-w-prose text-texto-suave">{h.frase}</p>
                 {h.precisa && <p className="mt-1 text-texto-suave">Só funciona junto: {h.precisa}.</p>}
                 {h.ligada && <p className="mt-1 text-texto-suave">Aparece {h.ondeAparece}.</p>}
+                {/* Meu MEI abre sempre (ver e apagar o CNPJ); Contas do mês só ligada. */}
+                {(h.id === "mei" || (h.id === "contas" && h.ligada)) && (
+                  <Link
+                    href={h.id === "mei" ? "/mei" : "/contas"}
+                    className="-ml-2 mt-1 inline-flex min-h-12 items-center gap-1 rounded-controle px-2 font-bold text-primaria underline underline-offset-4 transition-colors duration-150 hover:bg-primaria-suave"
+                  >
+                    {h.id === "mei" ? "Meu MEI" : "Abrir Contas do mês"}
+                    <IconeAvancar className="size-5" />
+                  </Link>
+                )}
               </div>
               {!visao.legado && (
                 <div className="shrink-0 sm:min-w-44 [&_button]:w-full">

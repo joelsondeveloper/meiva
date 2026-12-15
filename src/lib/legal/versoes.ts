@@ -10,8 +10,19 @@
  * e hífen.
  */
 export const DOCUMENTOS = {
-  termos: { versao: "2026-12-v1", data: "2026-12-12", mudancas: [] as string[] },
-  privacidade: { versao: "2026-12-v1", data: "2026-12-12", mudancas: [] as string[] },
+  termos: {
+    versao: "2026-12-v2",
+    data: "2026-12-14",
+    mudancas: ["O limite do MEI e o DAS do app são estimativas. A MEIva não emite nem paga a guia: o valor exato fica no portal oficial."],
+  },
+  privacidade: {
+    versao: "2026-12-v2",
+    data: "2026-12-14",
+    mudancas: [
+      "Agora você pode informar o CNPJ, se quiser. Ele é conferido no cadastro público e guardamos só o necessário.",
+      "Endereço, sócios, telefone e e-mail da empresa não são guardados, e a IA não recebe a consulta. Apague em Mais > Meu MEI.",
+    ],
+  },
 } as const;
 
 export type Documento = keyof typeof DOCUMENTOS;

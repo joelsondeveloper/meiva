@@ -321,7 +321,7 @@ describe("textos legais", () => {
 
   test("a política cobre o art. 9º da LGPD e o que o resumo do aceite promete", () => {
     const p = texto(PaginaPrivacidade);
-    expect(p).toContain(`Versão ${DOCUMENTOS.privacidade.versao}, de 12 de dezembro de 2026`);
+    expect(p).toContain(`Versão ${DOCUMENTOS.privacidade.versao}, de 14 de dezembro de 2026`);
     for (const t of [
       "controlador", "pequeno porte", "execução do contrato", "legítimo interesse", "Supabase", "Vercel", "Google", "OpenRouter",
       "Estados Unidos", "Outros países", "Se você apagar a conta", "artigo 18", "ANPD", "O áudio não é guardado", "pode errar", "fiado", "18 anos",

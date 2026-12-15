@@ -12,6 +12,9 @@ import { ConviteExtrato } from "@/components/extrato/convite-extrato";
 import { hojeBR } from "@/lib/datas";
 import { montarEntradasPorForma, type EntradasPorForma } from "@/lib/lancamentos/formas";
 import { montarResumoCaixa } from "@/lib/lancamentos/resumo";
+import { CartaoTeto } from "@/components/mei/cartao-teto";
+import { CartaoContasMes } from "@/components/contas/cartao-contas-mes";
+import { resumoDoCartao } from "@/lib/contas/resumo";
 
 export const metadata: Metadata = {
   title: "Resumo",
@@ -43,12 +46,17 @@ async function ConteudoResumo({ searchParams }: Pick<PageProps<"/resumo">, "sear
   const repo = ctx.repo;
   const hoje = hojeBR();
 
-  const [caixa, somas, ultimos, extratoLigado] = await Promise.all([
+  const [caixa, somas, ultimos, extratoLigado, meiLigado, contasLigada] = await Promise.all([
     montarResumoCaixa(repo, hoje),
     repo.somarPeriodo(inicioDoPeriodo(periodo, hoje), hoje),
     repo.ultimos(6),
     ctx.habilidades.ligada("extrato_completo"),
+    ctx.habilidades.ligada("mei"),
+    ctx.habilidades.ligada("contas"),
   ]);
+  // O limite do MEI nunca derruba o Resumo.
+  const situacaoMei = meiLigado ? await ctx.mei.situacao(hoje).catch((e) => (console.error("[mei] situação", e), null)) : null;
+  const resumoContas = await resumoDoCartao(ctx.contas, hoje, { contas: contasLigada, mei: meiLigado });
 
   if (ultimos.length === 0) {
     return (
@@ -102,6 +110,8 @@ async function ConteudoResumo({ searchParams }: Pick<PageProps<"/resumo">, "sear
       </div>
 
       <div className="flex flex-col gap-8">
+        {situacaoMei && <CartaoTeto situacao={situacaoMei} />}
+        {resumoContas && <CartaoContasMes resumo={resumoContas} />}
         <section aria-labelledby="receber-titulo">
           <h2 id="receber-titulo" className="flex items-center gap-2 text-xl font-bold">
             <IconeFiado className="size-6 text-fiado" />

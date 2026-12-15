@@ -16,7 +16,7 @@
  */
 
 /** Ids possíveis. As futuras entram aqui quando forem começadas. */
-export type IdHabilidade = "fiado" | "extrato_completo" | "produtos" | "estoque";
+export type IdHabilidade = "fiado" | "extrato_completo" | "produtos" | "estoque" | "contas" | "mei";
 
 export type Aba = {
   href: string;
@@ -106,6 +106,32 @@ export const HABILIDADES: readonly Habilidade[] = [
     aba: null,
     pronta: true,
     depende_de: "produtos",
+  },
+  {
+    id: "contas",
+    nome: "Contas do mês",
+    nomeComArtigo: "as Contas do mês",
+    tituloDesligada: "As Contas do mês estão desligadas",
+    frase: "Lembra das contas que vencem todo mês, como aluguel e luz, e anota quando você paga.",
+    quandoAjuda:
+      "A pessoa paga a mesma conta todo mês (aluguel, luz, internet), anota o mesmo gasto em meses diferentes ou pergunta o que vence.",
+    ondeAparece: "em Mais > Contas do mês, e os lembretes aparecem na Conversa",
+    // Sem aba própria: a barra já tem 5 itens em 320px. Abre pelo menu Mais e pelos lembretes.
+    aba: null,
+    rota: "/contas",
+    pronta: true,
+  },
+  {
+    id: "mei",
+    nome: "MEI em dia",
+    nomeComArtigo: "o MEI em dia",
+    tituloDesligada: "O MEI em dia está desligado",
+    frase: "Mostra quanto falta para o limite do MEI e lembra do DAS todo mês.",
+    quandoAjuda: "A pessoa fala de MEI, DAS, CNPJ, imposto do MEI ou do limite de faturamento.",
+    ondeAparece: "no Resumo (limite do MEI) e na Conversa (lembrete do DAS)",
+    // Sem rota própria de propósito: "Meu MEI" (ver e apagar o CNPJ) abre mesmo com a função desligada.
+    aba: null,
+    pronta: true,
   },
 ];
 

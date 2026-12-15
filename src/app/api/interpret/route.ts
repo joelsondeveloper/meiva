@@ -130,6 +130,8 @@ export async function POST(request: Request): Promise<Response> {
       repositorio: ctx.repo,
       habilidades: ctx.habilidades,
       estoque: ctx.estoque,
+      mei: ctx.mei,
+      contas: ctx.contas,
     });
   } catch (e) {
     console.error(e);
@@ -158,6 +160,7 @@ export async function POST(request: Request): Promise<Response> {
     ...(saida.contadas?.length ? { contadas: saida.contadas } : {}),
     ...(saida.pendencias?.length ? { pendencias: saida.pendencias } : {}),
     ...(saida.gravado?.length ? { gravado: saida.gravado } : {}),
+    ...(saida.lembretes?.length ? { lembretes: saida.lembretes } : {}),
     marcos,
   };
 
@@ -174,7 +177,8 @@ export async function POST(request: Request): Promise<Response> {
   try {
     const resumo = await montarResumoCaixa(ctx.repo);
     await guardar();
-    return Response.json({ ...corpoDaResposta, resumo } satisfies RespostaInterpret);
+    // O "É você?" do CNPJ vai só nesta resposta: não fica guardado com a mensagem.
+    return Response.json({ ...corpoDaResposta, resumo, ...(saida.cnpj ? { cnpj: saida.cnpj } : {}) } satisfies RespostaInterpret);
   } catch (e) {
     console.error(e);
     await guardar();
