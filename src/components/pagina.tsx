@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { IconeVoltar } from "@/components/icones";
 import type { ReactNode } from "react";
 import { Marca } from "@/components/marca";
 
@@ -11,11 +12,14 @@ export function Pagina({
   titulo,
   descricao,
   acao,
+  voltar,
   children,
 }: {
   titulo: string;
   descricao: string;
   acao?: ReactNode;
+  /** Tela sem aba própria: "Voltar" para a tela de onde se chega (ex.: o Resumo). */
+  voltar?: { href: string; rotulo: string };
   children: ReactNode;
 }) {
   return (
@@ -24,6 +28,7 @@ export function Pagina({
       <div className="flex min-h-12 items-center lg:hidden">
         <Marca />
       </div>
+      {voltar && <LinkVoltar href={voltar.href}>{voltar.rotulo}</LinkVoltar>}
       <header className="flex flex-col gap-4 pt-2 pb-5 sm:flex-row sm:items-end sm:justify-between lg:pt-0 lg:pb-6">
         <div>
           <h1 className="text-3xl font-bold">{titulo}</h1>
@@ -81,5 +86,18 @@ export function Vazio({ titulo, texto, acao }: { titulo: string; texto: string; 
       <p className="max-w-prose text-texto-suave">{texto}</p>
       {acao && <div className="mt-2">{acao}</div>}
     </section>
+  );
+}
+
+/** "Voltar" grande no topo (toque ≥ 48 px, com texto: nunca só a seta). */
+export function LinkVoltar({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <Link
+      href={href}
+      className="-ml-2 inline-flex min-h-12 items-center gap-1 rounded-controle px-2 text-lg font-bold text-primaria underline-offset-4 hover:underline"
+    >
+      <IconeVoltar className="size-5" />
+      {children}
+    </Link>
   );
 }

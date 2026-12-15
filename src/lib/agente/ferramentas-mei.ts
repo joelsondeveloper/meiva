@@ -10,6 +10,7 @@ import { PGMEI, PORTAL_EMPREENDEDOR, TEXTO_SEM_PARAMETROS, dataCurta } from "@/l
 import { consultarCnpjDoServidor } from "@/lib/mei/rota";
 import type { ServicoMei } from "@/lib/mei/servico";
 import { textoDaFaixa } from "@/lib/mei/teto";
+import { LINK_CONTAS, LINK_MEU_MEI, type Cartao } from "@/lib/habilidades/cartao";
 import { ErroFerramenta } from "./erro-ferramenta";
 import type { ContextoFerramentas, ExecucaoFerramenta } from "./ferramentas";
 
@@ -364,3 +365,27 @@ export async function dicaDeContaRepetida(
   return null;
 }
 
+
+// --- Caminho para a tela certa ------------------------------------------------
+
+const DE_CONTAS = new Set(["cadastrar_conta", "pagar_conta", "consultar_contas", "atualizar_conta", "encerrar_conta"]);
+const DE_MEI = new Set(["consultar_mei", "informar_atividade"]);
+
+/** Deu certo e não é só uma pergunta de confirmação ("Vou anotar: ... Certo?"). */
+function concluida(resultado: unknown): boolean {
+  if (!resultado || typeof resultado !== "object") return false;
+  const r = resultado as Record<string, unknown>;
+  return !("erro" in r) && !("pergunta" in r) && r.sem_parametros !== true;
+}
+
+/**
+ * Resposta que mexeu em contas, DAS ou limite ganha um botão para a tela
+ * certa (as telas não têm aba própria). Contas vencem MEI: o DAS mora lá.
+ * Só quando nenhuma ferramenta pôs outro cartão.
+ */
+export function cartaoDaTela(chamadas: readonly { nome: string; resultado: unknown }[]): Cartao | null {
+  const ok = chamadas.filter((c) => concluida(c.resultado));
+  if (ok.some((c) => DE_CONTAS.has(c.nome))) return { tipo: "link", href: LINK_CONTAS, rotulo: "Abrir Contas do mês" };
+  if (ok.some((c) => DE_MEI.has(c.nome))) return { tipo: "link", href: LINK_MEU_MEI, rotulo: "Meu MEI" };
+  return null;
+}

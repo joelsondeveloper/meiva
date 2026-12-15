@@ -13,6 +13,7 @@ import { salvarPreferencias, textoDoErro } from "@/lib/chat/api";
 import { marcosFeitos } from "@/lib/habilidades/marcos";
 import type { Visao } from "@/lib/habilidades/servico";
 import { IDS_MARCOS } from "@/lib/habilidades/tipos";
+import { Atalhos } from "./atalhos";
 import { BOTAO_CONTORNO, BotaoLigarDesligar, EstadoLigada } from "./botao-ligar";
 
 /**
@@ -51,6 +52,7 @@ export function PainelFerramentas({ inicial }: { inicial: Visao }) {
 
   return (
     <div className="flex max-w-3xl flex-col gap-10">
+      <Atalhos visao={visao} />
       <section aria-labelledby="funcoes-titulo">
         <h2 id="funcoes-titulo" className="text-xl font-bold">
           Funções

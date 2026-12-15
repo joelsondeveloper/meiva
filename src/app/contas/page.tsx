@@ -21,7 +21,7 @@ export const metadata: Metadata = {
  */
 export default function PaginaContas() {
   return (
-    <Pagina titulo="Contas do mês" descricao="O que vence, o que está atrasado e o que já foi pago.">
+    <Pagina titulo="Contas do mês" voltar={{ href: "/resumo", rotulo: "Voltar ao Resumo" }} descricao="O que vence, o que está atrasado e o que já foi pago.">
       <Suspense fallback={<Carregando texto="Conferindo as suas contas…" />}>
         <ConteudoContas />
       </Suspense>

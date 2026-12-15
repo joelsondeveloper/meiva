@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { BOTAO_CHEIO, BOTAO_CONTORNO } from "@/components/habilidades/botao-ligar";
 import { TextoComNumeros } from "@/components/texto-com-numeros";
@@ -97,6 +98,9 @@ export function CartaoLembrete({
               </button>
             </>
           )}
+          <Link href="/contas" className={BOTAO_CONTORNO}>
+            Ver contas
+          </Link>
         </div>
       )}
 

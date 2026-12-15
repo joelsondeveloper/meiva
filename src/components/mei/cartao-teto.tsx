@@ -1,5 +1,4 @@
-import Link from "next/link";
-import { IconeAvancar } from "@/components/icones";
+import { BotaoSecundario } from "@/components/pagina";
 import { formatarCentavos } from "@/lib/formatacao";
 import { dataCurta, PGMEI, PORTAL_EMPREENDEDOR, TEXTO_SEM_PARAMETROS } from "@/lib/mei/parametros";
 import type { SituacaoMei } from "@/lib/mei/servico";
@@ -32,10 +31,9 @@ export function CartaoTeto({ situacao: s }: { situacao: SituacaoMei }) {
           Limite do MEI
         </h2>
         <p className="mt-2">Pelo cadastro público, o seu CNPJ não está como MEI agora. Por isso não mostro limite nem DAS de MEI.</p>
-        <Link href="/mei" className={`mt-1 ${LINK}`}>
-          Ver Meu MEI
-          <IconeAvancar className="size-5" />
-        </Link>
+<div className="mt-4 flex">
+          <BotaoSecundario href="/mei">Meu MEI</BotaoSecundario>
+        </div>
       </section>
     );
   }
@@ -51,6 +49,9 @@ export function CartaoTeto({ situacao: s }: { situacao: SituacaoMei }) {
           {TEXTO_SEM_PARAMETROS}
           <span className="sr-only"> (abre em outra aba)</span>
         </a>
+        <div className="mt-4 flex">
+          <BotaoSecundario href="/mei">Meu MEI</BotaoSecundario>
+        </div>
       </section>
     );
   }
@@ -101,10 +102,9 @@ export function CartaoTeto({ situacao: s }: { situacao: SituacaoMei }) {
         </a>
         . Não substitui um contador.
       </p>
-      <Link href="/mei" className={`mt-1 ${LINK}`}>
-        Meu MEI
-        <IconeAvancar className="size-5" />
-      </Link>
+      <div className="mt-4 flex">
+        <BotaoSecundario href="/mei">Meu MEI</BotaoSecundario>
+      </div>
     </section>
   );
 }

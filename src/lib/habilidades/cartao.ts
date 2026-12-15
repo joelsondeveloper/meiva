@@ -35,9 +35,13 @@ export type Cartao =
 /** A seção "Seus dados" do menu Mais (começar do zero e apagar a conta). */
 export const LINK_SEUS_DADOS = "/ferramentas#seus-dados";
 
-/** Links que um cartão pode ter (o cartão nunca leva para fora do app). */
+/** Telas de MEI em dia e Contas do mês (sem aba própria: o chat leva até elas). */
+export const LINK_CONTAS = "/contas";
+export const LINK_MEU_MEI = "/mei";
+
+/** Links que um cartão pode ter: telas do app e, de fora, só os do governo. */
 export function ehLinkDoCartao(href: unknown): href is string {
-  return href === LINK_SEUS_DADOS || ehLinkDoExtrato(href) || ehLinkOficial(href);
+  return href === LINK_SEUS_DADOS || href === LINK_CONTAS || href === LINK_MEU_MEI || ehLinkDoExtrato(href) || ehLinkOficial(href);
 }
 
 /** Os únicos endereços de fora que um cartão pode ter (governo, abrem em outra aba). */

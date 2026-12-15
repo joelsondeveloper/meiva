@@ -17,6 +17,7 @@ import type { Lembrete } from "@/lib/contas/tipos";
 import type { EmpresaConsultada } from "@/lib/mei/consulta";
 import { PORTAL_EMPREENDEDOR, TEXTO_SEM_PARAMETROS } from "@/lib/mei/parametros";
 import type { ServicoMei } from "@/lib/mei/servico";
+import { cartaoDaTela } from "./ferramentas-mei";
 import {
   afirmaSemGravar,
   escreveuComSucesso,
@@ -287,7 +288,7 @@ async function loop(
     resposta,
     lancamentosCriados: [...criados.values()],
     chamadas,
-    cartao,
+    cartao: cartao ?? cartaoDaTela(chamadas),
     habilidadesMudaram,
     respondidas,
     estoque,

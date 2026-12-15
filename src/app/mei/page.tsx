@@ -17,7 +17,7 @@ export const metadata: Metadata = {
  */
 export default function PaginaMeuMei() {
   return (
-    <Pagina titulo="Meu MEI" descricao="CNPJ, tipo de atividade e o lembrete do DAS. Tudo opcional.">
+    <Pagina titulo="Meu MEI" voltar={{ href: "/resumo", rotulo: "Voltar ao Resumo" }} descricao="CNPJ, tipo de atividade e o lembrete do DAS. Tudo opcional.">
       <Suspense fallback={<Carregando texto="Abrindo o seu MEI…" />}>
         <ConteudoMei />
       </Suspense>
