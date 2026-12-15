@@ -48,6 +48,7 @@ import {
 import { juntarNotas } from "@/lib/agente/confianca";
 import {
   lerRespostaFiado,
+  lerRespostaMei,
   mostrarBoasVindas,
   ROTEIRO,
   type EntradaBoasVindas,
@@ -64,7 +65,12 @@ import type { LancamentoSalvo } from "@/lib/lancamentos/tipos";
 import { AvisoDesfazer, type Aviso } from "./aviso-desfazer";
 import { BoasVindas } from "./boas-vindas";
 import { CartaoMarcos } from "./cartoes";
-import { RoteiroBoasVindas } from "./roteiro-boas-vindas";
+import { RoteiroBoasVindas, type RespostaDoPassoMei } from "./roteiro-boas-vindas";
+import { extrairCnpj } from "@/lib/mei/cnpj";
+import type { EmpresaConsultada } from "@/lib/mei/consulta";
+import { prepararLembretesApi, type LembreteNaTela } from "@/lib/contas/cliente";
+import { CartaoLembrete } from "@/components/contas/cartao-lembrete";
+import { ConferirCnpj } from "@/components/mei/conferir-cnpj";
 import { ExtratoHoje } from "./extrato-hoje";
 import { FolhaAcoes } from "./folha-acoes";
 import { FolhaExplicarMicrofone, FolhaLiberarMicrofone } from "./folhas-microfone";
@@ -81,7 +87,7 @@ const MOSTRAR_CONTADOR_A_PARTIR_DE = 400;
 
 /** Se o perfil não puder ser lido: o app segue como antes (sem boas-vindas nem marcos). */
 const VISAO_SEM_PERFIL: Visao = {
-  perfil: { ...PERFIL_NOVO, boas_vindas_concluida_em: "1970-01-01T00:00:00.000Z", boas_vindas_passo: 5, marcos: { escondido: true } },
+  perfil: { ...PERFIL_NOVO, boas_vindas_concluida_em: "1970-01-01T00:00:00.000Z", boas_vindas_passo: 6, marcos: { escondido: true } },
   habilidades: [],
   legado: true,
 };
@@ -105,6 +111,13 @@ export function Chat() {
   /** Boas-vindas na tela nesta visita (ficam até recarregar, mesmo depois de concluídas: nada some de repente). */
   const [roteiroNaTela, setRoteiroNaTela] = useState(false);
   const [respostaFiado, setRespostaFiado] = useState<RespostaFiado | null>(null);
+  const [respostaMei, setRespostaMei] = useState<RespostaDoPassoMei | null>(null);
+  /** Lembretes de contas abertos (vence hoje, atrasada, vence amanhã). Não ficam no histórico. */
+  const [lembretes, setLembretes] = useState<LembreteNaTela[]>([]);
+  /** CNPJ que a pessoa disse na conversa, para conferir ("É você?"). Não fica no histórico. */
+  const [cnpjParaConferir, setCnpjParaConferir] = useState<EmpresaConsultada | null>(null);
+  /** CNPJ escrito no campo de baixo no passo do CNPJ. */
+  const [cnpjDoCampo, setCnpjDoCampo] = useState<string | null>(null);
   const [erroRoteiro, setErroRoteiro] = useState<string | null>(null);
   const [respondendoRoteiro, setRespondendoRoteiro] = useState(false);
   const router = useRouter();
@@ -183,6 +196,35 @@ export function Chat() {
     };
   }, []);
 
+  // Lembretes de contas: o servidor cria os de hoje e devolve os abertos. Nunca atrapalha a Conversa.
+  useEffect(() => {
+    let ativo = true;
+    prepararLembretesApi().then(
+      (r) => {
+        if (ativo) setLembretes(r.lembretes);
+      },
+      () => undefined,
+    );
+    return () => {
+      ativo = false;
+    };
+  }, []);
+
+  /** Lembrete respondido pelo botão: some, e o pagamento aparece como comprovante (com Desfazer). */
+  function lembreteFeito(id: string, desfecho: string, lancamento: LancamentoSalvo | null) {
+    setLembretes((atual) => atual.filter((l) => l.id !== id));
+    adicionar({
+      id: novoId(),
+      autor: "meiva",
+      tipo: "resposta",
+      texto: desfecho,
+      lancamentos: lancamento ? [lancamento] : [],
+      desfeitos: [],
+    });
+    anotarNota(`Pela tela, no lembrete de conta: ${desfecho}`);
+    if (lancamento) void recarregarResumo();
+  }
+
   async function recarregarVisao() {
     try {
       setVisao(await buscarPerfil());
@@ -194,8 +236,8 @@ export function Chat() {
   const concluida = visao !== null && !mostrarBoasVindas(visao.perfil);
   /** Passo das boas-vindas em andamento (null = sem boas-vindas). */
   const passoRoteiro = roteiroNaTela && visao && !concluida ? visao.perfil.boas_vindas_passo : null;
-  /** Nos passos 1 a 4 o campo responde ao roteiro; no 5 já é a conversa com o agente. */
-  const campoNoRoteiro = passoRoteiro !== null && passoRoteiro < 5;
+  /** Nos passos 1 a 5 o campo responde ao roteiro; no 6 já é a conversa com o agente. */
+  const campoNoRoteiro = passoRoteiro !== null && passoRoteiro < 6;
 
   // Nos passos de nome e de "o que você vende", o campo já fica pronto para escrever.
   useEffect(() => {
@@ -214,6 +256,7 @@ export function Chat() {
         // A aba Fiados aparece na barra.
         if (entrada.resposta !== "nao") router.refresh();
       }
+      if (entrada.acao === "mei") setRespostaMei(entrada.resposta);
       return true;
     } catch (e) {
       setErroRoteiro(textoDoErro(e));
@@ -229,7 +272,20 @@ export function Chat() {
     if (passoRoteiro === 1) entrada = { acao: "entendi" };
     else if (passoRoteiro === 2) entrada = { acao: "nome", nome: frase };
     else if (passoRoteiro === 3) entrada = { acao: "segmento", segmento: frase };
-    else {
+    else if (passoRoteiro === 5) {
+      const cnpj = extrairCnpj(frase);
+      if (cnpj) {
+        setCnpjDoCampo(cnpj);
+        setTexto("");
+        return;
+      }
+      const resposta = lerRespostaMei(frase);
+      if (!resposta) {
+        setErroRoteiro(ROTEIRO.naoEntendiMei);
+        return;
+      }
+      entrada = { acao: "mei", resposta };
+    } else {
       const resposta = lerRespostaFiado(frase);
       if (!resposta) {
         setErroRoteiro(ROTEIRO.naoEntendiFiado);
@@ -376,6 +432,12 @@ export function Chat() {
       // O que foi MESMO gravado (só de ferramenta com sucesso): a IA lê isto no histórico.
       if (res.gravado?.length) anotarNota(juntarNotas(res.gravado));
       if (res.pendencias?.length) encerrarPerguntas(res.pendencias);
+      // Lembretes respondidos (ou encerrados) pela conversa: saem da tela.
+      if (res.lembretes?.length) {
+        const fechados = new Set(res.lembretes.map((l) => l.id));
+        setLembretes((atual) => atual.filter((l) => !fechados.has(l.id)));
+      }
+      setCnpjParaConferir(res.cnpj ?? null);
       for (const r of res.respondidas ?? []) marcarSugestoesRespondidas(r.habilidade, r.aceitou);
       if (res.habilidadesMudaram) router.refresh();
       // Boas-vindas em andamento ou função ligada/desligada: perfil de novo. Senão, só os marcos.
@@ -504,7 +566,14 @@ export function Chat() {
     ultima.tipo === "resposta" &&
     ((ultima.cartao?.tipo === "sugestao" && ultima.cartao.resposta === null) ||
       Boolean(ultima.estoque?.perguntas.some((p) => p.resposta === null)));
-  const placeholder = passoRoteiro === 2 ? "Escreva seu nome…" : passoRoteiro === 3 ? "Escreva o que você vende…" : "Escreva aqui…";
+  const placeholder =
+    passoRoteiro === 2
+      ? "Escreva seu nome…"
+      : passoRoteiro === 3
+        ? "Escreva o que você vende…"
+        : passoRoteiro === 5
+          ? "Escreva o CNPJ…"
+          : "Escreva aqui…";
   /** Estado de cada lançamento de hoje (anulado ou não), para o comprovante acompanhar o extrato. */
   const anuladoNoDia = new Map((dia ?? []).map((l) => [l.id, Boolean(l.anulado_em)]));
   // Só o comprovante mais recente mostra "Caixa de hoje agora" (os antigos ficariam desatualizados).
@@ -551,9 +620,16 @@ export function Chat() {
                 perfil={visao.perfil}
                 fiadoLigado={fiadoLigado}
                 respostaFiado={respostaFiado}
+                respostaMei={respostaMei}
+                cnpjDoCampo={cnpjDoCampo}
                 ocupado={respondendoRoteiro}
                 erro={erroRoteiro}
                 onResponder={(entrada) => void responderRoteiro(entrada)}
+                onCnpjConfirmado={(v, cnpj, ehMei) => {
+                  setVisao(v);
+                  setRespostaMei({ cnpj, ehMei });
+                  if (ehMei) router.refresh();
+                }}
                 onExemplo={preencher}
               />
             </div>
@@ -607,11 +683,37 @@ export function Chat() {
               )}
             </div>
           )}
+          {cnpjParaConferir && !anotando && (
+            <div className="pt-5">
+              <ConferirCnpj
+                key={cnpjParaConferir.cnpj}
+                empresa={cnpjParaConferir}
+                onConfirmado={(v, emp) => {
+                  setVisao(v);
+                  setCnpjParaConferir(null);
+                  const texto =
+                    emp.meiOptante === true
+                      ? "Pronto, guardei seu CNPJ e liguei o MEI em dia. O limite aparece no Resumo."
+                      : "Pronto, guardei seu CNPJ. Você pode ver ou apagar em Mais > Meu MEI.";
+                  adicionar({ id: novoId(), autor: "meiva", tipo: "resposta", texto, lancamentos: [], desfeitos: [] });
+                  anotarNota(`Pela tela, a pessoa confirmou o CNPJ (${emp.meiOptante === true ? "é MEI" : "não é MEI agora"}).`);
+                  router.refresh();
+                }}
+              />
+            </div>
+          )}
+          {lembretes.length > 0 && !anotando && concluida && (
+            <section aria-label="Contas para lembrar" className="flex flex-col gap-3 pt-5">
+              {lembretes.map((l) => (
+                <CartaoLembrete key={l.id} lembrete={l} onFeito={(d, lanc) => lembreteFeito(l.id, d, lanc)} />
+              ))}
+            </section>
+          )}
           {/* key: a cada mensagem nova, a resposta ao convite dá lugar à conversa. */}
           <CartaoInstalar
             key={ultimaId ?? "sem-conversa"}
             primeiraVenda={concluida && Boolean(visao.perfil.marcos.primeira_venda)}
-            calado={anotando || temPergunta}
+            calado={anotando || temPergunta || lembretes.length > 0 || cnpjParaConferir !== null}
           />
           <div ref={fimRef} />
         </main>

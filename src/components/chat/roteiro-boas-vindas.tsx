@@ -1,15 +1,19 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { ConferirCnpj } from "@/components/mei/conferir-cnpj";
 import { TextoComNumeros } from "@/components/texto-com-numeros";
 import {
   ATALHOS_SEGMENTO,
   primeiroNome,
   RESPOSTAS_FIADO,
+  RESPOSTAS_MEI,
   ROTEIRO,
   type EntradaBoasVindas,
   type RespostaFiado,
+  type RespostaMei,
 } from "@/lib/habilidades/boas-vindas";
+import type { Visao } from "@/lib/habilidades/servico";
 import type { Perfil } from "@/lib/habilidades/tipos";
 
 /** Mesmo visual da conversa: a MEIva sem bolha, a pessoa com bolha. */
@@ -40,27 +44,55 @@ const RESPOSTA_RAPIDA =
  * falar nos passos de nome e "o que você vende". O que já foi respondido
  * continua na tela, como numa conversa.
  */
+export type RespostaDoPassoMei = RespostaMei | { cnpj: string; ehMei: boolean };
+
 export function RoteiroBoasVindas({
   perfil,
   fiadoLigado,
   respostaFiado,
+  respostaMei,
+  cnpjDoCampo,
   ocupado,
   erro,
   onResponder,
+  onCnpjConfirmado,
   onExemplo,
 }: {
   perfil: Perfil;
   fiadoLigado: boolean;
   /** O que a pessoa tocou no passo do fiado (só nesta aba; depois de recarregar, vale o fiadoLigado). */
   respostaFiado: RespostaFiado | null;
+  /** O que a pessoa respondeu no passo do CNPJ (só nesta aba). */
+  respostaMei: RespostaDoPassoMei | null;
+  /** CNPJ escrito no campo de baixo no passo do CNPJ: abre a consulta já com ele. */
+  cnpjDoCampo: string | null;
   ocupado: boolean;
   erro: string | null;
   onResponder: (entrada: EntradaBoasVindas) => void;
+  onCnpjConfirmado: (visao: Visao, cnpj: string, ehMei: boolean) => void;
   onExemplo: (frase: string) => void;
 }) {
   const passo = perfil.boas_vindas_passo;
   const nome = primeiroNome(perfil.nome);
   const rotuloFiado = RESPOSTAS_FIADO.find((r) => r.valor === respostaFiado)?.rotulo;
+  const [informando, setInformando] = useState(false);
+  const abrirCnpj = informando || cnpjDoCampo !== null;
+  const rotuloMei =
+    respostaMei === null
+      ? null
+      : typeof respostaMei === "object"
+        ? respostaMei.cnpj
+        : RESPOSTAS_MEI.find((r) => r.valor === respostaMei)?.rotulo;
+  const textoMei =
+    respostaMei === null
+      ? null
+      : typeof respostaMei === "object"
+        ? respostaMei.ehMei
+          ? "Pronto, guardei seu CNPJ e liguei o MEI em dia. O limite de faturamento aparece no Resumo e eu lembro do DAS aqui na conversa."
+          : "Pronto, guardei seu CNPJ. Você pode ver ou apagar em Mais > Meu MEI."
+        : respostaMei === "nao_tenho"
+          ? ROTEIRO.meiNaoTem
+          : ROTEIRO.meiDepois;
 
   return (
     <section aria-label="Boas-vindas" className="flex flex-col gap-4">
@@ -156,7 +188,43 @@ export function RoteiroBoasVindas({
             ) : (
               <p className="text-lg">{ROTEIRO.fiadoDesligado}</p>
             )}
-            <p className="mt-3 text-lg">{ROTEIRO.teste}</p>
+            <p className="mt-3 text-lg">{ROTEIRO.mei}</p>
+            {passo === 5 && !abrirCnpj && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" className={RESPOSTA_RAPIDA} disabled={ocupado} onClick={() => setInformando(true)}>
+                  Informar CNPJ
+                </button>
+                {RESPOSTAS_MEI.map((r) => (
+                  <button
+                    key={r.valor}
+                    type="button"
+                    className={RESPOSTA_RAPIDA}
+                    disabled={ocupado}
+                    onClick={() => onResponder({ acao: "mei", resposta: r.valor })}
+                  >
+                    {r.rotulo}
+                  </button>
+                ))}
+              </div>
+            )}
+            {passo === 5 && abrirCnpj && (
+              <div className="mt-3">
+                <ConferirCnpj
+                  key={cnpjDoCampo ?? "botao"}
+                  cnpjInicial={cnpjDoCampo ?? undefined}
+                  onConfirmado={(v, emp) => onCnpjConfirmado(v, emp.cnpjFormatado, emp.meiOptante === true)}
+                  onDepois={() => onResponder({ acao: "mei", resposta: "depois" })}
+                />
+              </div>
+            )}
+          </DaMeiva>
+        )}
+        {passo > 5 && rotuloMei && <DaPessoa>{rotuloMei}</DaPessoa>}
+
+        {passo >= 6 && (
+          <DaMeiva>
+            {textoMei && <p className="text-lg">{textoMei}</p>}
+            <p className={textoMei ? "mt-3 text-lg" : "text-lg"}>{ROTEIRO.teste}</p>
             <div className="mt-2 sm:max-w-md">
               <button
                 type="button"
