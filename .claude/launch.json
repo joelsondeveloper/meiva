@@ -1,14 +1,130 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "dev", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev"], "port": 3000 },
+    {
+      "name": "dev",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
+      "port": 3000
+    },
     {
       "name": "dev-demo",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
       "port": 3000,
       "env": {
         "MEIVA_DADOS_DEMO": "1",
+        "MEIVA_CONTROLADOR_NOME": "Nome de Exemplo",
+        "MEIVA_CONTATO_EMAIL": "contato@example.test",
+        "NEXT_PUBLIC_MEIVA_WHATSAPP_AJUDA": "5511900000000"
+      }
+    },
+    {
+      "name": "dev-demo-mei",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
+      "port": 3000,
+      "env": {
+        "MEIVA_DADOS_DEMO": "mei",
+        "MEIVA_CONTROLADOR_NOME": "Nome de Exemplo",
+        "MEIVA_CONTATO_EMAIL": "contato@example.test",
+        "NEXT_PUBLIC_MEIVA_WHATSAPP_AJUDA": "5511900000000"
+      }
+    },
+    {
+      "name": "dev-demo-mei-das",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
+      "port": 3000,
+      "env": {
+        "MEIVA_DADOS_DEMO": "mei-das",
+        "MEIVA_CONTROLADOR_NOME": "Nome de Exemplo",
+        "MEIVA_CONTATO_EMAIL": "contato@example.test",
+        "NEXT_PUBLIC_MEIVA_WHATSAPP_AJUDA": "5511900000000"
+      }
+    },
+    {
+      "name": "dev-demo-mei-atencao",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
+      "port": 3000,
+      "env": {
+        "MEIVA_DADOS_DEMO": "mei-atencao",
+        "MEIVA_CONTROLADOR_NOME": "Nome de Exemplo",
+        "MEIVA_CONTATO_EMAIL": "contato@example.test",
+        "NEXT_PUBLIC_MEIVA_WHATSAPP_AJUDA": "5511900000000"
+      }
+    },
+    {
+      "name": "dev-demo-mei-passou",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
+      "port": 3000,
+      "env": {
+        "MEIVA_DADOS_DEMO": "mei-passou",
+        "MEIVA_CONTROLADOR_NOME": "Nome de Exemplo",
+        "MEIVA_CONTATO_EMAIL": "contato@example.test",
+        "NEXT_PUBLIC_MEIVA_WHATSAPP_AJUDA": "5511900000000"
+      }
+    },
+    {
+      "name": "dev-demo-mei-muito",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
+      "port": 3000,
+      "env": {
+        "MEIVA_DADOS_DEMO": "mei-muito",
+        "MEIVA_CONTROLADOR_NOME": "Nome de Exemplo",
+        "MEIVA_CONTATO_EMAIL": "contato@example.test",
+        "NEXT_PUBLIC_MEIVA_WHATSAPP_AJUDA": "5511900000000"
+      }
+    },
+    {
+      "name": "dev-demo-mei-sem-ano",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
+      "port": 3000,
+      "env": {
+        "MEIVA_DADOS_DEMO": "mei-sem-ano",
+        "MEIVA_CONTROLADOR_NOME": "Nome de Exemplo",
+        "MEIVA_CONTATO_EMAIL": "contato@example.test",
+        "NEXT_PUBLIC_MEIVA_WHATSAPP_AJUDA": "5511900000000"
+      }
+    },
+    {
+      "name": "dev-demo-novo",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
+      "port": 3000,
+      "env": {
+        "MEIVA_DADOS_DEMO": "novo",
         "MEIVA_CONTROLADOR_NOME": "Nome de Exemplo",
         "MEIVA_CONTATO_EMAIL": "contato@example.test",
         "NEXT_PUBLIC_MEIVA_WHATSAPP_AJUDA": "5511900000000"
