@@ -70,6 +70,8 @@ describe("POST /api/interpret", () => {
       repositorio: expect.objectContaining({ userId: USUARIO_A }),
       estoque: expect.anything(),
       habilidades: expect.anything(),
+      mei: expect.anything(),
+      contas: expect.anything(),
     });
   });
 

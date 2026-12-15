@@ -168,6 +168,8 @@ describe("bloco de estado para o agente", () => {
       ["extrato_completo" as const, linhaNova("extrato_completo")],
       ["produtos" as const, linhaNova("produtos")],
       ["estoque" as const, linhaNova("estoque")],
+      ["contas" as const, linhaNova("contas")],
+      ["mei" as const, linhaNova("mei")],
     ]);
 
   test("disponível, com quando ajuda", () => {

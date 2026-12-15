@@ -47,6 +47,8 @@ describe("serviço de habilidades", () => {
       expect.objectContaining({ id: "extrato_completo", ligada: false, novo: false, aba: null }),
       expect.objectContaining({ id: "produtos", ligada: false, novo: false, aba: { href: "/produtos", rotulo: "Produtos" } }),
       expect.objectContaining({ id: "estoque", ligada: false, novo: false, aba: null }),
+      expect.objectContaining({ id: "contas", ligada: false, novo: false, aba: null }),
+      expect.objectContaining({ id: "mei", ligada: false, novo: false, aba: null }),
     ]);
   });
 
@@ -247,6 +249,8 @@ describe("ferramentas de habilidade do agente", () => {
         { id: "extrato_completo", nome: "Extrato completo", frase: expect.any(String), ligada: false },
         { id: "produtos", nome: "Produtos e preços", frase: expect.any(String), ligada: false },
         { id: "estoque", nome: "Estoque", frase: expect.any(String), ligada: false, precisa: "precisa de Produtos e preços" },
+        { id: "contas", nome: "Contas do mês", frase: expect.any(String), ligada: false },
+        { id: "mei", nome: "MEI em dia", frase: expect.any(String), ligada: false },
       ],
     });
     // Não conta como sugestão.
